@@ -13,8 +13,8 @@ pub use syntax::{
 };
 pub use ucsur::{
     LONG_CARRIER, SHORT_CARRIER, TENGWAR_LETTERS, TehtaKind, TehtaPlacement, TengwaInfo,
-    TengwaSeries, is_base_tengwa, is_combining_tehta_char, is_tengwar_punctuation_or_numeral,
-    lookup_tengwa,
+    TengwaSeries, decode_attached_marks, is_base_tengwa, is_combining_tehta_char,
+    is_tengwar_punctuation_or_numeral, lookup_tengwa,
 };
 
 #[cfg(test)]
