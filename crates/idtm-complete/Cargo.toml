@@ -3,6 +3,11 @@ name = "idtm-complete"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+authors.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Dedicated Tengwar phonetic, mnemonic, context-aware tehta, and prose-disguise autocomplete engine for IDTM"
 
 [dependencies]

@@ -3,6 +3,11 @@ name = "idtm-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+authors.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Core CSUR Tengwar Unicode registry, lexer, lossless CST parser, and static diagnostics for IDTM"
 
 [dependencies]

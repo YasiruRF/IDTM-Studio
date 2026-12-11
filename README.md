@@ -1,5 +1,11 @@
 # IDTM Studio
 
+[![CI](https://github.com/YasiruRF/IDTM-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/YasiruRF/IDTM-Studio/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/YasiruRF/IDTM-Studio)](https://github.com/YasiruRF/IDTM-Studio/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8B241C)](LICENSE)
+
+![IDTM Studio: the parchment scroll IDE with the symbol palette and autocomplete open](docs/images/scroll.png)
+
 **A dedicated, 100% pure-Rust standalone IDE, compiler frontend, and visual virtual machine for Infinite Dimensional Tengwar Meltdown (IDTM).**
 
 IDTM is an esoteric programming language created by Tom Price-Nicholson (2014) (`https://esolangs.org/wiki/IDTM`) written directly in J.R.R. Tolkien's **Tengwar** writing system. Base letters (*tengwar*) carry no operational weight—serving as inline commentary or disguising executable logic as readable Elvish prose—while diacritical marks (*tehtar*) placed above or below them encode:
@@ -8,6 +14,23 @@ IDTM is an esoteric programming language created by Tom Price-Nicholson (2014) (
 - Entropy-immune conditional loop delimiters (`ˀ` and `ˁ`)
 - Dual-type Input (`ԑ`) and Output (`з`)
 - Post-execution runtime **Entropy ("Meltdown")** that mutates executed instructions inside loops over time
+
+---
+
+## The scroll
+
+The window is a scroll, not a box. It has no OS frame: a torn, stained parchment sheet hangs between two wooden rollers with gilt finials.
+
+- **Opening:** the rollers part and the sheet unrolls, then the writing burns in.
+- **Moving the window:** drag either roller. Double-click a roller to maximise. Minimise and close are the gilt knobs on the top roller.
+- **Panels and popups** (Guide, Symbols, Advanced, Find, the autocomplete list) assemble from embers and crumble to ash. Anything that a layout change moves dissolves where it stands, then re-inks in its new place.
+- **Closing:** the ink crumbles away and the scroll rolls shut.
+
+![Panels burning in as the symbol palette opens](docs/images/ink-burn.png)
+
+## Download
+
+Windows x86_64 builds are on the [Releases page](https://github.com/YasiruRF/IDTM-Studio/releases/latest). Unzip and run `idtm-studio.exe`; no installer or runtime is needed. On other platforms, build from source (see Quick Start).
 
 ---
 
@@ -74,7 +97,11 @@ Bundled in the IDE and written to `examples/`:
 
 ---
 
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the [security policy](SECURITY.md). Changes are listed in the [CHANGELOG](CHANGELOG.md).
+
 ## License
 
-- Source code: [MIT License](LICENSE)
+- Source code: [MIT License](LICENSE). Third-party notices: [NOTICE](NOTICE).
 - Bundled Tengwar fonts (`assets/fonts/AlcarinTengwar-*.ttf`): Designed by Toshi Omagari under the [SIL Open Font License 1.1](assets/fonts/OFL.txt)

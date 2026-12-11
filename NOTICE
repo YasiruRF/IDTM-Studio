@@ -1,0 +1,15 @@
+IDTM Studio
+Copyright (c) 2026 YasiruRF and IDTM Studio contributors
+Licensed under the MIT License (see LICENSE).
+
+This product bundles third-party material:
+
+  Alcarin Tengwar (assets/fonts/AlcarinTengwar-Regular.ttf, AlcarinTengwar-Bold.ttf)
+  Designed by Toshi Omagari.
+  Licensed under the SIL Open Font License, Version 1.1 (see assets/fonts/OFL.txt).
+  The fonts are embedded unmodified in the idtm-studio binary.
+
+The IDTM language was created by Tom Price-Nicholson (2014):
+  https://esolangs.org/wiki/IDTM
+IDTM Studio is an independent implementation and is not affiliated with the
+language author or with the Tolkien Estate.

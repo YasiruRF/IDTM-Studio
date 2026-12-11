@@ -3,6 +3,12 @@ name = "idtm-studio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+readme = "../../README.md"
+repository.workspace = true
+authors.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Standalone pure-Rust desktop IDE for Infinite Dimensional Tengwar Meltdown (IDTM)"
 
 [dependencies]
