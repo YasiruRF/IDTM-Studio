@@ -1,0 +1,13 @@
+[package]
+name = "idtm-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Verified Infinite-Dimensional Tengwar Meltdown (IDTM) virtual machine, sparse memory tensor, and entropy engine"
+
+[dependencies]
+idtm-core.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true

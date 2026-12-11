@@ -1,0 +1,18 @@
+[package]
+name = "idtm-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone pure-Rust desktop IDE for Infinite Dimensional Tengwar Meltdown (IDTM)"
+
+[dependencies]
+idtm-core.workspace = true
+idtm-vm.workspace = true
+idtm-complete.workspace = true
+idtm-editor.workspace = true
+iced.workspace = true
+rfd.workspace = true
+arboard.workspace = true
+serde.workspace = true
+toml.workspace = true
+dirs.workspace = true

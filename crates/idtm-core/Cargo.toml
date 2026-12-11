@@ -1,0 +1,11 @@
+[package]
+name = "idtm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core CSUR Tengwar Unicode registry, lexer, lossless CST parser, and static diagnostics for IDTM"
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+unicode-segmentation.workspace = true

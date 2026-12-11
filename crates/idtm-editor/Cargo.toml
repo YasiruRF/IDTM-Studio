@@ -1,0 +1,12 @@
+[package]
+name = "idtm-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Grapheme-cluster-aware UTF-8 rope buffer, undo/redo history, search/replace, and Tengwar code editor state"
+
+[dependencies]
+idtm-core.workspace = true
+idtm-complete.workspace = true
+ropey.workspace = true
+serde.workspace = true
