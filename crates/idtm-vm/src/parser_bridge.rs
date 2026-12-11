@@ -1,4 +1,6 @@
-use idtm_core::{Diagnostic, DiagnosticSeverity, LoopMatchMode, ParsedProgram, parse_program_with_mode};
+use idtm_core::{
+    Diagnostic, DiagnosticSeverity, LoopMatchMode, ParsedProgram, parse_program_with_mode,
+};
 
 /// Stage 1 of the IDTM Interpreter pipeline: lexes and parses raw UTF-8 Tengwar source
 /// and rejects programs with static syntax errors (such as unmatched `ˀ` or `ˁ` loop delimiters).

@@ -58,7 +58,7 @@ mod tests {
             InstructionKind::IncrementInt,       // 2
             InstructionKind::Output,             // emits "2"
             InstructionKind::MoveBackward,       // back to origin [all 0] where 'b' lives!
-            InstructionKind::Output,             // emits "b" — proves true multi-D tensor origin sharing!
+            InstructionKind::Output, // emits "b" — proves true multi-D tensor origin sharing!
         ];
         let src = encode(&ops);
 
@@ -98,8 +98,7 @@ mod tests {
     #[test]
     fn strict_bounds_halts_on_underflow_while_clamped_continues() {
         let src = encode(&[InstructionKind::MoveBackward]);
-        let mut strict_vm =
-            VirtualMachine::from_source(&src, VmConfig::default()).expect("valid");
+        let mut strict_vm = VirtualMachine::from_source(&src, VmConfig::default()).expect("valid");
         let res = strict_vm.run_to_completion();
         assert!(matches!(
             res,
@@ -169,9 +168,18 @@ mod tests {
         let mut melt_vm =
             VirtualMachine::from_source(&encode(&meltdown_ops), seeded_cfg).expect("valid");
         let _ = melt_vm.run_to_completion();
-        assert_eq!(melt_vm.instructions()[1].current_kind, InstructionKind::LoopStart);
-        assert_eq!(melt_vm.instructions()[2].current_kind, InstructionKind::NoOp);
-        assert_eq!(melt_vm.instructions()[4].current_kind, InstructionKind::LoopEnd);
+        assert_eq!(
+            melt_vm.instructions()[1].current_kind,
+            InstructionKind::LoopStart
+        );
+        assert_eq!(
+            melt_vm.instructions()[2].current_kind,
+            InstructionKind::NoOp
+        );
+        assert_eq!(
+            melt_vm.instructions()[4].current_kind,
+            InstructionKind::LoopEnd
+        );
         assert!(melt_vm.instructions()[3].mutation_count > 0);
     }
 
@@ -188,12 +196,24 @@ mod tests {
         let mut vm =
             VirtualMachine::from_source(&encode(&io_ops), VmConfig::default()).expect("valid");
         vm.run_to_completion().expect("pauses at first input");
-        assert!(matches!(vm.status(), VmStatus::AwaitingInput { instruction_index: 0, .. }));
+        assert!(matches!(
+            vm.status(),
+            VmStatus::AwaitingInput {
+                instruction_index: 0,
+                ..
+            }
+        ));
 
         vm.submit_interactive_input("41").expect("accept int 41");
         vm.run_to_completion().expect("runs to second input");
         assert_eq!(vm.io().output_text(), "42");
-        assert!(matches!(vm.status(), VmStatus::AwaitingInput { instruction_index: 3, .. }));
+        assert!(matches!(
+            vm.status(),
+            VmStatus::AwaitingInput {
+                instruction_index: 3,
+                ..
+            }
+        ));
 
         vm.submit_interactive_input("z").expect("accept char 'z'");
         vm.run_to_completion().expect("completes");

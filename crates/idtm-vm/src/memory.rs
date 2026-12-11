@@ -212,11 +212,8 @@ impl InfiniteMemory {
     }
 
     pub fn non_zero_cells(&self) -> Vec<(SparseCoord, Cell)> {
-        let mut entries: Vec<(SparseCoord, Cell)> = self
-            .cells
-            .iter()
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
+        let mut entries: Vec<(SparseCoord, Cell)> =
+            self.cells.iter().map(|(k, v)| (k.clone(), *v)).collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         entries
     }

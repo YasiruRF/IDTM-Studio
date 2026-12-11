@@ -34,9 +34,7 @@ pub enum TokenKind {
         instruction: InstructionKind,
     },
     /// One or more combining tehtar appearing without a preceding base Tengwa carrier.
-    OrphanTehta {
-        tehta: Option<TehtaKind>,
-    },
+    OrphanTehta { tehta: Option<TehtaKind> },
     /// Tengwar punctuation (*pusta*, etc.) or numerals — semantically inert commentary.
     Punctuation(char),
     /// Whitespace (`' '`, `'\t'`, `'\r'`, `'\n'`).
@@ -130,9 +128,9 @@ impl ParsedProgram {
                 if byte_offset == 0 {
                     return None;
                 }
-                self.tokens
-                    .iter()
-                    .find(|t| t.span.byte_end == byte_offset && !matches!(t.kind, TokenKind::Whitespace))
+                self.tokens.iter().find(|t| {
+                    t.span.byte_end == byte_offset && !matches!(t.kind, TokenKind::Whitespace)
+                })
             })
     }
 }
@@ -404,8 +402,9 @@ fn resolve_loops(
                 diagnostics.push(Diagnostic {
                     severity: DiagnosticSeverity::Error,
                     code: "E001".to_string(),
-                    message: "Unclosed loop start 'ˀ' (Left Curl) missing matching 'ˁ' (Right Curl)."
-                        .to_string(),
+                    message:
+                        "Unclosed loop start 'ˀ' (Left Curl) missing matching 'ˁ' (Right Curl)."
+                            .to_string(),
                     span: instructions[unclosed_idx].span,
                 });
             }
@@ -455,10 +454,7 @@ fn resolve_loops(
     }
 }
 
-fn emit_entropy_loop_hints(
-    instructions: &[DecodedInstruction],
-    diagnostics: &mut Vec<Diagnostic>,
-) {
+fn emit_entropy_loop_hints(instructions: &[DecodedInstruction], diagnostics: &mut Vec<Diagnostic>) {
     let mut depth = 0usize;
     let mut mutable_in_current_outer_loop = 0usize;
     let mut outer_loop_span = None;

@@ -175,9 +175,7 @@ impl EditorDocument {
     }
 
     /// Returns the token or instruction currently under or immediately before the cursor for the Inspector panel.
-    pub fn inspected_token_and_instruction(
-        &self,
-    ) -> (Option<&Token>, Option<&DecodedInstruction>) {
+    pub fn inspected_token_and_instruction(&self) -> (Option<&Token>, Option<&DecodedInstruction>) {
         let tok = self.grid.parsed.token_at_byte(self.cursor_byte);
         let ins = tok
             .and_then(|t| t.instruction_index)
@@ -361,9 +359,7 @@ impl EditorDocument {
     // --- Cluster-Safe Cursor Navigation ---
 
     pub fn move_left(&mut self, extend_selection: bool) {
-        if !extend_selection
-            && let Some((start, _)) = self.selection_range()
-        {
+        if !extend_selection && let Some((start, _)) = self.selection_range() {
             self.cursor_byte = start;
             self.selection_anchor = None;
             self.preferred_col = None;
@@ -385,9 +381,7 @@ impl EditorDocument {
     }
 
     pub fn move_right(&mut self, extend_selection: bool) {
-        if !extend_selection
-            && let Some((_, end)) = self.selection_range()
-        {
+        if !extend_selection && let Some((_, end)) = self.selection_range() {
             self.cursor_byte = end;
             self.selection_anchor = None;
             self.preferred_col = None;
@@ -480,7 +474,10 @@ impl EditorDocument {
         let hit = matches
             .iter()
             .copied()
-            .find(|m| m.byte_start >= self.cursor_byte && Some((m.byte_start, m.byte_end)) != self.selection_range())
+            .find(|m| {
+                m.byte_start >= self.cursor_byte
+                    && Some((m.byte_start, m.byte_end)) != self.selection_range()
+            })
             .unwrap_or(matches[0]);
         self.selection_anchor = Some(hit.byte_start);
         self.cursor_byte = hit.byte_end;
@@ -550,7 +547,8 @@ impl EditorDocument {
 
     pub fn select_next_completion(&mut self) {
         if !self.completions.items.is_empty() {
-            self.selected_completion = (self.selected_completion + 1) % self.completions.items.len();
+            self.selected_completion =
+                (self.selected_completion + 1) % self.completions.items.len();
         }
     }
 

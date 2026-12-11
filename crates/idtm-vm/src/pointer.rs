@@ -28,9 +28,13 @@ impl BoundsPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 pub enum PointerError {
-    #[error("pointer underflow in dimension {dimension}: cannot move backward from cell 0 under Strict (0..∞) bounds")]
+    #[error(
+        "pointer underflow in dimension {dimension}: cannot move backward from cell 0 under Strict (0..∞) bounds"
+    )]
     CoordinateUnderflow { dimension: i128 },
-    #[error("dimension underflow: cannot decrement active dimension below 0 under Strict (0..∞) bounds")]
+    #[error(
+        "dimension underflow: cannot decrement active dimension below 0 under Strict (0..∞) bounds"
+    )]
     DimensionUnderflow,
 }
 

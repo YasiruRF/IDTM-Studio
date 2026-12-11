@@ -56,14 +56,14 @@ pub const ELVISH_PROSE_LEXICON: &[ProseWordEntry] = &[
     ProseWordEntry {
         roman: "tinúviel",
         gloss: "nightingale (Sindarin)",
-        tengwar_skeleton: &['\u{E000}', '\u{E010}', '\u{E02C}', '\u{E00D}', '\u{E02E}', '\u{E022}'],
+        tengwar_skeleton: &[
+            '\u{E000}', '\u{E010}', '\u{E02C}', '\u{E00D}', '\u{E02E}', '\u{E022}',
+        ],
     },
     ProseWordEntry {
         roman: "mithrandir",
         gloss: "grey pilgrim (Sindarin)",
-        tengwar_skeleton: &[
-            '\u{E011}', '\u{E008}', '\u{E020}', '\u{E004}', '\u{E014}',
-        ],
+        tengwar_skeleton: &['\u{E011}', '\u{E008}', '\u{E020}', '\u{E004}', '\u{E014}'],
     },
     ProseWordEntry {
         roman: "tengwar",
@@ -90,20 +90,20 @@ pub fn transliterate_roman_skeleton(input: &str) -> String {
         if i + 1 < bytes.len() {
             let pair = &lower[i..i + 2];
             let matched = match pair {
-                "th" => Some('\u{E008}'), // thúle
+                "th" => Some('\u{E008}'),        // thúle
                 "dh" | "nt" => Some('\u{E00C}'), // anto
                 "sh" | "kh" => Some('\u{E00A}'), // harma
-                "ch" => Some('\u{E002}'), // calma
+                "ch" => Some('\u{E002}'),        // calma
                 "hw" | "wh" => Some('\u{E029}'), // hwesta sindarinwa
                 "qu" | "kw" => Some('\u{E003}'), // quesse
-                "nd" => Some('\u{E004}'), // ando
-                "mb" => Some('\u{E005}'), // umbar
-                "ng" => Some('\u{E012}'), // noldo
-                "nw" => Some('\u{E013}'), // nwalme
+                "nd" => Some('\u{E004}'),        // ando
+                "mb" => Some('\u{E005}'),        // umbar
+                "ng" => Some('\u{E012}'),        // noldo
+                "nw" => Some('\u{E013}'),        // nwalme
                 "rd" | "rh" => Some('\u{E021}'), // arda
                 "ld" | "lh" => Some('\u{E023}'), // alda
-                "ss" => Some('\u{E026}'), // esse
-                "ph" => Some('\u{E009}'), // formen
+                "ss" => Some('\u{E026}'),        // esse
+                "ph" => Some('\u{E009}'),        // formen
                 _ => None,
             };
             if let Some(tengwa) = matched {

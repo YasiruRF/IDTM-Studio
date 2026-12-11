@@ -118,12 +118,7 @@ impl CompletionEngine {
     }
 
     /// Computes ranked Tengwar completions at `cursor_byte` (`explicit` = `true` when invoked via `Ctrl+Space`).
-    pub fn complete(
-        &self,
-        source: &str,
-        cursor_byte: usize,
-        explicit: bool,
-    ) -> CompletionResponse {
+    pub fn complete(&self, source: &str, cursor_byte: usize, explicit: bool) -> CompletionResponse {
         let clamped_cursor = clamp_to_char_boundary(source, cursor_byte);
         let prefix_slice = &source[..clamped_cursor];
         let ctx = analyze_context(prefix_slice);
@@ -273,8 +268,9 @@ impl CompletionEngine {
                 glyph_preview: dim_hop.clone(),
                 insert_text: dim_hop,
                 label: "/dim-step — Shift Next Dimension & Advance (^ ..)".to_string(),
-                detail: "Increments active dimension index and moves 1 cell forward along that axis"
-                    .to_string(),
+                detail:
+                    "Increments active dimension index and moves 1 cell forward along that axis"
+                        .to_string(),
                 replace_start,
                 replace_end,
                 cursor_backtrack_bytes: 0,
@@ -321,10 +317,7 @@ impl CompletionEngine {
         if let Some((carrier_q, op_q)) = lower.split_once(':') {
             let matching_carriers: Vec<_> = TENGWAR_LETTERS
                 .iter()
-                .filter(|t| {
-                    t.slug.starts_with(carrier_q)
-                        || t.aliases.iter().any(|a| *a == carrier_q)
-                })
+                .filter(|t| t.slug.starts_with(carrier_q) || t.aliases.contains(&carrier_q))
                 .take(4)
                 .collect();
 
@@ -339,7 +332,13 @@ impl CompletionEngine {
                             kind: CompletionKind::Instruction,
                             glyph_preview: glyph.clone(),
                             insert_text: glyph,
-                            label: format!("{}:{} — {} on {}", tengwa.slug, trig, kind.title(), tengwa.name),
+                            label: format!(
+                                "{}:{} — {} on {}",
+                                tengwa.slug,
+                                trig,
+                                kind.title(),
+                                tengwa.name
+                            ),
                             detail: format_instruction_detail(kind, note.as_deref()),
                             replace_start,
                             replace_end,
@@ -409,7 +408,10 @@ impl CompletionEngine {
                 .replace('ú', "u")
                 .replace('á', "a")
                 .replace('ë', "e");
-            if q.is_empty() || ascii_roman.starts_with(&q) || word.gloss.to_ascii_lowercase().contains(&q) {
+            if q.is_empty()
+                || ascii_roman.starts_with(&q)
+                || word.gloss.to_ascii_lowercase().contains(&q)
+            {
                 let skeleton: String = word.tengwar_skeleton.iter().collect();
                 items.push(CompletionItem {
                     kind: CompletionKind::ProseDisguise,
@@ -613,7 +615,13 @@ fn format_instruction_detail(kind: InstructionKind, extra_note: Option<&str>) ->
         "Entropy-Immune"
     };
     match extra_note {
-        Some(note) => format!("{} · {} · {} · {}", kind.wiki_notation(), hex, entropy, note),
+        Some(note) => format!(
+            "{} · {} · {} · {}",
+            kind.wiki_notation(),
+            hex,
+            entropy,
+            note
+        ),
         None => format!("{} · {} · {}", kind.wiki_notation(), hex, entropy),
     }
 }

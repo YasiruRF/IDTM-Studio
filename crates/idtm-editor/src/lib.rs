@@ -38,7 +38,10 @@ mod tests {
     fn palette_tehta_modifies_preceding_tengwa_and_alt_backspace_peels_tehta() {
         let mut doc = EditorDocument::default();
         doc.insert_base_tengwa('\u{E000}'); // Tinco (NOP)
-        assert_eq!(doc.grid().parsed.instructions[0].kind, InstructionKind::NoOp);
+        assert_eq!(
+            doc.grid().parsed.instructions[0].kind,
+            InstructionKind::NoOp
+        );
 
         // Apply TwoDotsAbove (`..` -> IncrementInt) directly onto preceding Tinco
         doc.apply_or_insert_tehta(Some(TehtaKind::TwoDotsAbove));
