@@ -1,5 +1,5 @@
 use iced::widget::{button, container, text_input};
-use iced::{Background, Border, Color, Font, Theme};
+use iced::{Background, Border, Color, Font, Shadow, Theme, Vector};
 use idtm_core::InstructionCategory;
 
 /// Bundled SIL OFL 1.1 *Alcarin Tengwar* CSUR font bytes.
@@ -11,54 +11,125 @@ pub const ALCARIN_BOLD_BYTES: &[u8] =
 /// Font descriptor pinned strictly to bundled *Alcarin Tengwar* for all Tengwar glyphs.
 pub const TENGWAR_FONT: Font = Font::with_name("Alcarin Tengwar");
 
-// --- Deep Charcoal & Muted Bronze Workstation Palette ---
+// --- Aged parchment, iron-gall ink, rubric crimson ---
 
-pub const BG_EDITOR: Color = Color::from_rgb(0.067, 0.071, 0.086); // #111216
-pub const BG_GUTTER: Color = Color::from_rgb(0.082, 0.088, 0.106); // #15161B
-pub const BG_PANEL: Color = Color::from_rgb(0.090, 0.098, 0.122); // #17191F
-pub const BG_HEADER: Color = Color::from_rgb(0.075, 0.082, 0.102); // #13151A
-pub const BG_CARD: Color = Color::from_rgb(0.118, 0.129, 0.161); // #1E2129
-pub const BG_HOVER: Color = Color::from_rgb(0.153, 0.169, 0.208); // #272B35
-pub const BG_SELECTION: Color = Color::from_rgba(0.776, 0.612, 0.369, 0.24);
-pub const BG_ACTIVE_LINE: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.035);
-pub const BG_IP_HIGHLIGHT: Color = Color::from_rgba(0.776, 0.612, 0.369, 0.28);
+/// Manuscript display face (Windows ships Palatino Linotype; others fall back).
+pub const DISPLAY_FONT: Font = Font {
+    family: iced::font::Family::Name("Palatino Linotype"),
+    weight: iced::font::Weight::Bold,
+    stretch: iced::font::Stretch::Normal,
+    style: iced::font::Style::Normal,
+};
+pub const BODY_FONT: Font = Font::with_name("Palatino Linotype");
+pub const ITALIC_FONT: Font = Font {
+    style: iced::font::Style::Italic,
+    ..BODY_FONT
+};
 
-pub const BORDER_SUBTLE: Color = Color::from_rgb(0.165, 0.180, 0.224); // #2A2E39
-pub const BORDER_BRONZE: Color = Color::from_rgb(0.549, 0.420, 0.235); // #8C6B3C
+/// The sheet itself.
+pub const PARCH: Color = Color::from_rgb(0.914, 0.843, 0.682); // #E9D7AE
+/// Scorched edge brown used for ageing.
+pub const PARCH_DEEP: Color = Color::from_rgb(0.420, 0.255, 0.110); // #6B411C
 
-pub const ACCENT_BRONZE: Color = Color::from_rgb(0.776, 0.612, 0.369); // #C69C5E
-pub const ACCENT_GOLD: Color = Color::from_rgb(0.878, 0.714, 0.431); // #E0B66E
+/// Surfaces are mostly transparent so the stained sheet shows through.
+pub const BG_EDITOR: Color = PARCH;
+pub const BG_GUTTER: Color = Color::from_rgba(0.42, 0.26, 0.11, 0.06);
+pub const BG_PANEL: Color = Color::from_rgb(0.890, 0.812, 0.640);
+pub const BG_CARD: Color = Color::from_rgb(0.937, 0.882, 0.745);
+pub const BG_HOVER: Color = Color::from_rgba(0.42, 0.26, 0.11, 0.10);
 
-pub const TEXT_PRIMARY: Color = Color::from_rgb(0.902, 0.882, 0.839); // #E6E1D6
-pub const TEXT_SECONDARY: Color = Color::from_rgb(0.620, 0.643, 0.694); // #9EA4B1
-pub const TEXT_DIM: Color = Color::from_rgb(0.435, 0.459, 0.514); // #6F7583
+pub const BG_SELECTION: Color = Color::from_rgba(0.604, 0.439, 0.157, 0.26);
+pub const BG_ACTIVE_LINE: Color = Color::from_rgba(0.420, 0.260, 0.110, 0.06);
+pub const BG_IP_HIGHLIGHT: Color = Color::from_rgba(0.600, 0.160, 0.110, 0.18);
 
-pub const STATUS_OK: Color = Color::from_rgb(0.518, 0.737, 0.557); // #84BC8E
-pub const STATUS_WARN: Color = Color::from_rgb(0.878, 0.678, 0.365); // #E0AD5D
-pub const STATUS_ERR: Color = Color::from_rgb(0.875, 0.412, 0.388); // #DF6963
-pub const MUTATION_EMBER: Color = Color::from_rgb(0.914, 0.455, 0.345); // #E97458
+pub const BORDER_SUBTLE: Color = Color::from_rgb(0.722, 0.612, 0.435); // #B89C6F
+pub const BORDER_BRONZE: Color = Color::from_rgb(0.545, 0.396, 0.204); // #8B6534
+pub const RULE_CRIMSON: Color = Color::from_rgb(0.545, 0.141, 0.110); // #8B241C
 
-/// Syntax highlighting color per verified IDTM instruction category.
-pub const fn syntax_color(category: InstructionCategory) -> Color {
-    match category {
-        InstructionCategory::ControlFlow => Color::from_rgb(0.886, 0.710, 0.420), // Aged Gold
-        InstructionCategory::DimensionalShift => Color::from_rgb(0.486, 0.659, 0.863), // Cerulean Slate
-        InstructionCategory::PointerMotion => Color::from_rgb(0.545, 0.737, 0.580), // Sage Emerald
-        InstructionCategory::IntegerOp => Color::from_rgb(0.855, 0.557, 0.431),     // Warm Copper
-        InstructionCategory::CharacterOp => Color::from_rgb(0.725, 0.588, 0.851),   // Amethyst
-        InstructionCategory::InputOutput => Color::from_rgb(0.455, 0.769, 0.788), // Pale Turquoise
-        InstructionCategory::Commentary => Color::from_rgb(0.490, 0.514, 0.569),  // Warm Stone
+pub const ACCENT_BRONZE: Color = Color::from_rgb(0.478, 0.317, 0.129); // #7A5121
+pub const ACCENT_GOLD: Color = Color::from_rgb(0.420, 0.278, 0.082); // #6B4715
+pub const ACCENT_WAX: Color = Color::from_rgb(0.545, 0.141, 0.110); // #8B241C
+pub const ACCENT_WAX_HOVER: Color = Color::from_rgb(0.659, 0.192, 0.141); // #A83124
+
+pub const TEXT_PRIMARY: Color = Color::from_rgb(0.157, 0.102, 0.059); // #281A0F
+pub const TEXT_SECONDARY: Color = Color::from_rgb(0.317, 0.231, 0.153); // #513B27
+pub const TEXT_DIM: Color = Color::from_rgb(0.420, 0.333, 0.235); // #6B553C
+
+pub const STATUS_OK: Color = Color::from_rgb(0.173, 0.396, 0.231); // #2C653B
+pub const STATUS_WARN: Color = Color::from_rgb(0.560, 0.317, 0.055); // #8F510E
+pub const STATUS_ERR: Color = Color::from_rgb(0.596, 0.157, 0.125); // #982820
+pub const MUTATION_EMBER: Color = Color::from_rgb(0.682, 0.235, 0.141); // #AE3C24
+
+/// Theme whose palette tints scrollbars and defaults to parchment and ink.
+pub fn parchment_theme() -> Theme {
+    Theme::custom(
+        "Parchment".to_string(),
+        iced::theme::Palette {
+            background: PARCH,
+            text: TEXT_PRIMARY,
+            primary: ACCENT_BRONZE,
+            success: STATUS_OK,
+            danger: STATUS_ERR,
+        },
+    )
+}
+
+/// The OS window is fully transparent: only the scroll is painted.
+pub fn window_appearance<S>(_state: &S, _theme: &Theme) -> iced::application::Appearance {
+    iced::application::Appearance {
+        background_color: Color::TRANSPARENT,
+        text_color: TEXT_PRIMARY,
     }
 }
 
+/// Gilt knob on the roller (minimise / close).
+pub fn knob_button(danger: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme: &Theme, status: button::Status| {
+        let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = match (hover, danger) {
+            (true, true) => ACCENT_WAX_HOVER,
+            (true, false) => Color::from_rgb(0.52, 0.36, 0.17),
+            _ => Color::from_rgb(0.20, 0.11, 0.05),
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: Color::from_rgb(0.93, 0.79, 0.48),
+            border: Border {
+                color: Color::from_rgb(0.78, 0.60, 0.28),
+                width: 1.2,
+                radius: 99.0.into(),
+            },
+            ..Default::default()
+        }
+    }
+}
+
+/// Manuscript-ink syntax highlighting tuned for high legibility on warm vellum.
+pub const fn syntax_color(category: InstructionCategory) -> Color {
+    match category {
+        InstructionCategory::ControlFlow => Color::from_rgb(0.545, 0.165, 0.125), // Rubric Crimson
+        InstructionCategory::DimensionalShift => Color::from_rgb(0.141, 0.314, 0.463), // Lapis Ink
+        InstructionCategory::PointerMotion => Color::from_rgb(0.169, 0.384, 0.243), // Forest Verdigris
+        InstructionCategory::IntegerOp => Color::from_rgb(0.541, 0.255, 0.102),     // Burnt Sienna
+        InstructionCategory::CharacterOp => Color::from_rgb(0.376, 0.192, 0.451),   // Tyrian Purple
+        InstructionCategory::InputOutput => Color::from_rgb(0.106, 0.380, 0.396),   // Sea-Teal
+        InstructionCategory::Commentary => Color::from_rgb(0.275, 0.212, 0.157),    // Iron-Gall Ink
+    }
+}
+
+/// Full-window continuous parchment surface (no outer border or boxed edges).
+pub fn scroll_sheet_container(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: None,
+        text_color: Some(TEXT_PRIMARY),
+        ..Default::default()
+    }
+}
+
+/// Borderless band that shares the vellum surface.
 pub fn header_container(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(BG_HEADER)),
-        border: Border {
-            color: BORDER_SUBTLE,
-            width: 1.0,
-            radius: 0.0.into(),
-        },
+        background: None,
         text_color: Some(TEXT_PRIMARY),
         ..Default::default()
     }
@@ -66,12 +137,8 @@ pub fn header_container(_theme: &Theme) -> container::Style {
 
 pub fn panel_container(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(BG_PANEL)),
-        border: Border {
-            color: BORDER_SUBTLE,
-            width: 1.0,
-            radius: 0.0.into(),
-        },
+        background: Some(Background::Color(Color::from_rgba(0.42, 0.26, 0.11, 0.055))),
+
         text_color: Some(TEXT_PRIMARY),
         ..Default::default()
     }
@@ -79,11 +146,11 @@ pub fn panel_container(_theme: &Theme) -> container::Style {
 
 pub fn card_container(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(BG_CARD)),
+        background: Some(Background::Color(Color::from_rgba(0.98, 0.94, 0.84, 0.38))),
         border: Border {
             color: BORDER_SUBTLE,
             width: 1.0,
-            radius: 5.0.into(),
+            radius: 2.0.into(),
         },
         text_color: Some(TEXT_PRIMARY),
         ..Default::default()
@@ -92,11 +159,11 @@ pub fn card_container(_theme: &Theme) -> container::Style {
 
 pub fn highlighted_card_container(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(BG_CARD)),
+        background: Some(Background::Color(Color::from_rgba(0.98, 0.94, 0.84, 0.50))),
         border: Border {
             color: BORDER_BRONZE,
             width: 1.0,
-            radius: 5.0.into(),
+            radius: 2.0.into(),
         },
         text_color: Some(TEXT_PRIMARY),
         ..Default::default()
@@ -105,36 +172,63 @@ pub fn highlighted_card_container(_theme: &Theme) -> container::Style {
 
 pub fn status_bar_container(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(BG_HEADER)),
-        border: Border {
-            color: BORDER_SUBTLE,
-            width: 1.0,
-            radius: 0.0.into(),
-        },
+        background: None,
         text_color: Some(TEXT_SECONDARY),
         ..Default::default()
     }
 }
 
+/// Primary crimson wax-seal button for "Run".
 pub fn bronze_button(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
-        button::Status::Hovered => ACCENT_GOLD,
-        button::Status::Pressed => BORDER_BRONZE,
-        button::Status::Disabled => BG_CARD,
-        button::Status::Active => ACCENT_BRONZE,
+        button::Status::Hovered => ACCENT_WAX_HOVER,
+        button::Status::Pressed => Color::from_rgb(0.42, 0.12, 0.09),
+        button::Status::Disabled => BORDER_SUBTLE,
+        button::Status::Active => ACCENT_WAX,
     };
     let fg = if matches!(status, button::Status::Disabled) {
         TEXT_DIM
     } else {
-        Color::from_rgb(0.07, 0.07, 0.09)
+        Color::from_rgb(0.988, 0.957, 0.894)
     };
     button::Style {
         background: Some(Background::Color(bg)),
         text_color: fg,
         border: Border {
-            color: BORDER_BRONZE,
-            width: 1.0,
-            radius: 4.0.into(),
+            color: Color::from_rgb(0.33, 0.06, 0.04),
+            width: 2.5,
+            radius: 99.0.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.30, 0.06, 0.02, 0.45),
+            offset: Vector::new(
+                0.0,
+                if matches!(status, button::Status::Pressed) {
+                    1.0
+                } else {
+                    3.0
+                },
+            ),
+            blur_radius: 8.0,
+        },
+    }
+}
+
+/// Quiet ink-on-parchment action button (no boxy border by default).
+pub fn ink_link_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let (bg, text_col) = match status {
+        button::Status::Hovered => (BG_HOVER, ACCENT_WAX),
+        button::Status::Pressed => (Color::from_rgba(0.42, 0.30, 0.18, 0.16), ACCENT_WAX),
+        button::Status::Disabled => (Color::TRANSPARENT, TEXT_DIM),
+        button::Status::Active => (Color::TRANSPARENT, TEXT_PRIMARY),
+    };
+    button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: text_col,
+        border: Border {
+            color: Color::TRANSPARENT,
+            width: 0.0,
+            radius: 3.0.into(),
         },
         ..Default::default()
     }
@@ -143,9 +237,9 @@ pub fn bronze_button(_theme: &Theme, status: button::Status) -> button::Style {
 pub fn subtle_button(_theme: &Theme, status: button::Status) -> button::Style {
     let (bg, border_col) = match status {
         button::Status::Hovered => (BG_HOVER, BORDER_BRONZE),
-        button::Status::Pressed => (BG_EDITOR, ACCENT_BRONZE),
-        button::Status::Disabled => (BG_PANEL, BORDER_SUBTLE),
-        button::Status::Active => (BG_CARD, BORDER_SUBTLE),
+        button::Status::Pressed => (Color::from_rgba(0.42, 0.30, 0.18, 0.16), ACCENT_BRONZE),
+        button::Status::Disabled => (Color::TRANSPARENT, BORDER_SUBTLE),
+        button::Status::Active => (Color::from_rgba(0.98, 0.95, 0.88, 0.55), BORDER_SUBTLE),
     };
     button::Style {
         background: Some(Background::Color(bg)),
@@ -157,7 +251,7 @@ pub fn subtle_button(_theme: &Theme, status: button::Status) -> button::Style {
         border: Border {
             color: border_col,
             width: 1.0,
-            radius: 4.0.into(),
+            radius: 2.0.into(),
         },
         ..Default::default()
     }
@@ -166,7 +260,7 @@ pub fn subtle_button(_theme: &Theme, status: button::Status) -> button::Style {
 pub fn tab_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme: &Theme, status: button::Status| {
         let bg = if active {
-            BG_CARD
+            Color::from_rgba(0.545, 0.165, 0.125, 0.08)
         } else if matches!(status, button::Status::Hovered) {
             BG_HOVER
         } else {
@@ -174,15 +268,15 @@ pub fn tab_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::St
         };
         button::Style {
             background: Some(Background::Color(bg)),
-            text_color: if active { ACCENT_GOLD } else { TEXT_SECONDARY },
+            text_color: if active { ACCENT_WAX } else { TEXT_SECONDARY },
             border: Border {
                 color: if active {
-                    BORDER_BRONZE
+                    Color::from_rgba(0.545, 0.141, 0.110, 0.45)
                 } else {
                     Color::TRANSPARENT
                 },
-                width: 1.0,
-                radius: 4.0.into(),
+                width: if active { 1.0 } else { 0.0 },
+                radius: 99.0.into(),
             },
             ..Default::default()
         }
@@ -195,11 +289,11 @@ pub fn dark_text_input(_theme: &Theme, status: text_input::Status) -> text_input
         _ => BORDER_SUBTLE,
     };
     text_input::Style {
-        background: Background::Color(BG_EDITOR),
+        background: Background::Color(Color::from_rgba(0.98, 0.94, 0.84, 0.55)),
         border: Border {
             color: border_color,
             width: 1.0,
-            radius: 4.0.into(),
+            radius: 2.0.into(),
         },
         icon: TEXT_SECONDARY,
         placeholder: TEXT_DIM,

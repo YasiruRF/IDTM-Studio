@@ -12,8 +12,8 @@ use idtm_vm::{RuntimeInstruction, VirtualMachine};
 use crate::theme::{
     ACCENT_BRONZE, ACCENT_GOLD, BG_ACTIVE_LINE, BG_CARD, BG_EDITOR, BG_GUTTER, BG_HOVER,
     BG_IP_HIGHLIGHT, BG_PANEL, BG_SELECTION, BORDER_BRONZE, BORDER_SUBTLE, MUTATION_EMBER,
-    STATUS_ERR, STATUS_OK, STATUS_WARN, TENGWAR_FONT, TEXT_DIM, TEXT_PRIMARY, TEXT_SECONDARY,
-    syntax_color,
+    RULE_CRIMSON, STATUS_ERR, STATUS_OK, STATUS_WARN, TENGWAR_FONT, TEXT_DIM, TEXT_PRIMARY,
+    TEXT_SECONDARY, syntax_color,
 };
 
 pub const GUTTER_WIDTH: f32 = 54.0;
@@ -79,6 +79,38 @@ pub struct TengwarEditorCanvas<'a> {
     pub scroll_col: usize,
     pub focused: bool,
     pub cursor_visible: bool,
+    /// Ember transition for the autocomplete popup while it opens or closes.
+    pub popup_fx: Option<PopupFx>,
+}
+
+/// Where the popup was anchored (line, col, visible rows) and how far its burn has run.
+#[derive(Debug, Clone, Copy)]
+pub struct PopupFx {
+    pub reveal: f32,
+    pub appearing: bool,
+    pub anchor: PopupAnchor,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PopupAnchor {
+    pub line: usize,
+    pub col: usize,
+    pub rows: usize,
+}
+
+impl PopupAnchor {
+    /// The anchor of the currently visible popup, if any.
+    pub fn of(doc: &EditorDocument) -> Option<Self> {
+        if !doc.is_completion_visible() || doc.completions().items.is_empty() {
+            return None;
+        }
+        let (line, col) = doc.cursor_line_col_0based();
+        Some(Self {
+            line,
+            col,
+            rows: doc.completions().items.len().min(POPUP_MAX_VISIBLE),
+        })
+    }
 }
 
 impl<'a> TengwarEditorCanvas<'a> {
@@ -96,14 +128,14 @@ impl<'a> TengwarEditorCanvas<'a> {
     }
 
     fn popup_rect(&self, bounds: Rectangle) -> Option<Rectangle> {
-        if !self.doc.is_completion_visible() || self.doc.completions().items.is_empty() {
-            return None;
-        }
-        let (cur_line, cur_col) = self.doc.cursor_line_col_0based();
-        let rel_line = cur_line.saturating_sub(self.scroll_line) as f32;
-        let rel_col = cur_col.saturating_sub(self.scroll_col) as f32;
+        PopupAnchor::of(self.doc).map(|a| self.anchored_popup_rect(bounds, a))
+    }
 
-        let visible_rows = self.doc.completions().items.len().min(POPUP_MAX_VISIBLE);
+    fn anchored_popup_rect(&self, bounds: Rectangle, anchor: PopupAnchor) -> Rectangle {
+        let rel_line = anchor.line.saturating_sub(self.scroll_line) as f32;
+        let rel_col = anchor.col.saturating_sub(self.scroll_col) as f32;
+
+        let visible_rows = anchor.rows;
         let height = POPUP_HEADER_HEIGHT + (visible_rows as f32 * POPUP_ROW_HEIGHT) + 8.0;
         let width = POPUP_WIDTH.min((bounds.width - 16.0).max(220.0));
 
@@ -117,12 +149,12 @@ impl<'a> TengwarEditorCanvas<'a> {
             (TOP_PAD + rel_line * LINE_HEIGHT - height - 4.0).max(6.0)
         };
 
-        Some(Rectangle {
+        Rectangle {
             x,
             y,
             width,
             height,
-        })
+        }
     }
 
     fn hit_test_byte(&self, local_pos: Point) -> usize {
@@ -458,11 +490,26 @@ impl<'a, Message> canvas::Program<Message> for MappedEditorProgram<'a, Message> 
         let mut frame = Frame::new(renderer, bounds.size());
 
         // Editor & line-number gutter backgrounds
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), BG_EDITOR);
+        // Transparent: the stained parchment sheet beneath is the editor surface.
         frame.fill_rectangle(
             Point::ORIGIN,
             Size::new(GUTTER_WIDTH, bounds.height),
             BG_GUTTER,
+        );
+        // Manuscript double-ruled margin (faint rubrication + parchment rule)
+        frame.stroke(
+            &Path::line(
+                Point::new(GUTTER_WIDTH - 3.0, 0.0),
+                Point::new(GUTTER_WIDTH - 3.0, bounds.height),
+            ),
+            Stroke::default()
+                .with_color(Color::from_rgba(
+                    RULE_CRIMSON.r,
+                    RULE_CRIMSON.g,
+                    RULE_CRIMSON.b,
+                    0.32,
+                ))
+                .with_width(1.0),
         );
         frame.stroke(
             &Path::line(
@@ -495,6 +542,17 @@ impl<'a, Message> canvas::Program<Message> for MappedEditorProgram<'a, Message> 
             .enumerate()
         {
             let y = TOP_PAD + rel_row as f32 * LINE_HEIGHT;
+
+            // Faint ruled vellum baseline per row
+            frame.stroke(
+                &Path::line(
+                    Point::new(GUTTER_WIDTH + 4.0, y + LINE_HEIGHT - 1.0),
+                    Point::new(bounds.width - 8.0, y + LINE_HEIGHT - 1.0),
+                ),
+                Stroke::default()
+                    .with_color(Color::from_rgba(0.62, 0.48, 0.28, 0.14))
+                    .with_width(0.8),
+            );
 
             // Highlight active cursor line
             if line.line_idx == cursor_line {
@@ -553,7 +611,7 @@ impl<'a, Message> canvas::Program<Message> for MappedEditorProgram<'a, Message> 
                     frame.fill_rectangle(
                         Point::new(cell_x + 1.0, y + 4.0),
                         Size::new(CELL_WIDTH - 2.0, LINE_HEIGHT - 8.0),
-                        Color::from_rgba(0.455, 0.769, 0.788, 0.22),
+                        Color::from_rgba(0.110, 0.396, 0.412, 0.18),
                     );
                 }
 
@@ -731,15 +789,39 @@ impl<'a, Message> canvas::Program<Message> for MappedEditorProgram<'a, Message> 
 
         // Focus border accent
         if self.inner.focused {
+            // Scribe's corner brackets instead of a box.
+            let (w, h, k) = (bounds.width - 1.0, bounds.height - 1.0, 16.0);
+            let corners = Path::new(|b| {
+                for (x, y, dx, dy) in [
+                    (1.0, 1.0, 1.0, 1.0),
+                    (w, 1.0, -1.0, 1.0),
+                    (1.0, h, 1.0, -1.0),
+                    (w, h, -1.0, -1.0),
+                ] {
+                    b.move_to(Point::new(x + dx * k, y));
+                    b.line_to(Point::new(x, y));
+                    b.line_to(Point::new(x, y + dy * k));
+                }
+            });
             frame.stroke(
-                &Path::rectangle(Point::ORIGIN, bounds.size()),
-                Stroke::default().with_color(BORDER_BRONZE).with_width(1.0),
+                &corners,
+                Stroke::default()
+                    .with_color(Color {
+                        a: 0.55,
+                        ..RULE_CRIMSON
+                    })
+                    .with_width(1.6),
             );
         }
 
         // Floating Dedicated Autocomplete Overlay
         if let Some(popup) = self.inner.popup_rect(bounds) {
             self.draw_autocomplete_popup(&mut frame, popup);
+        }
+        // Popup burns in from motes, or bursts into ash where it stood.
+        if let Some(fx) = self.inner.popup_fx {
+            let area = self.inner.anchored_popup_rect(bounds, fx.anchor);
+            crate::scroll::draw_veil(&mut frame, area, fx.reveal, fx.appearing, 909, fx.appearing);
         }
 
         vec![frame.into_geometry()]
@@ -1062,5 +1144,76 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
         let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
         out.push('…');
         out
+    }
+}
+
+/// Delicate horizontal manuscript divider: fine sepia rules with a centered rubric-crimson diamond.
+pub struct ManuscriptRuleCanvas;
+
+impl ManuscriptRuleCanvas {
+    pub fn view<'a, M: 'a>() -> Element<'a, M> {
+        Canvas::new(Self)
+            .width(Length::Fill)
+            .height(Length::Fixed(14.0))
+            .into()
+    }
+}
+
+impl<M> canvas::Program<M> for ManuscriptRuleCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let cy = bounds.height * 0.5;
+        let pad = 20.0;
+        let mid = w * 0.5;
+        let gap = 14.0;
+
+        // Tapered quill strokes: thick near the fleuron, hairline at the ends.
+        let ink = Color::from_rgba(0.36, 0.22, 0.09, 0.70);
+        let taper = |from: f32, to: f32| {
+            Path::new(|b| {
+                b.move_to(Point::new(from, cy));
+                b.line_to(Point::new(to, cy - 1.1));
+                b.line_to(Point::new(to, cy + 1.1));
+                b.close();
+            })
+        };
+        if w > pad * 2.0 + gap * 4.0 {
+            frame.fill(&taper(pad, mid - gap - 8.0), ink);
+            frame.fill(&taper(w - pad, mid + gap + 8.0), ink);
+            // faint second rule, like a scribe's double line
+            let faint = Color::from_rgba(0.36, 0.22, 0.09, 0.22);
+            frame.with_save(|f| {
+                f.translate(iced::Vector::new(0.0, 3.5));
+                f.fill(&taper(pad + 60.0, mid - gap - 20.0), faint);
+                f.fill(&taper(w - pad - 60.0, mid + gap + 20.0), faint);
+            });
+        }
+
+        // Fleuron: crimson lozenge flanked by gilt pips.
+        let r = 4.5;
+        let diamond = Path::new(|b| {
+            b.move_to(Point::new(mid, cy - r));
+            b.line_to(Point::new(mid + r * 1.4, cy));
+            b.line_to(Point::new(mid, cy + r));
+            b.line_to(Point::new(mid - r * 1.4, cy));
+            b.close();
+        });
+        frame.fill(&diamond, RULE_CRIMSON);
+        for dx in [-gap, gap] {
+            frame.fill(&Path::circle(Point::new(mid + dx, cy), 1.8), ACCENT_GOLD);
+        }
+        let _ = BORDER_BRONZE;
+
+        vec![frame.into_geometry()]
     }
 }

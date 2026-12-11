@@ -1,16 +1,19 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod editor_canvas;
 mod examples;
 mod project;
+mod scroll;
 mod theme;
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::widget::text::Shaping;
 use iced::widget::{
     button, column, container, horizontal_space, row, scrollable, text, text_input,
 };
-use iced::{Alignment, Element, Font, Length, Subscription, Task, Theme, keyboard, time};
+use iced::{Alignment, Element, Font, Length, Subscription, Task, Theme, keyboard, time, window};
 use idtm_core::{
     DiagnosticSeverity, InstructionCategory, InstructionKind, SHORT_CARRIER, TENGWAR_LETTERS,
     TehtaKind, TengwaSeries, lookup_tengwa,
@@ -20,18 +23,23 @@ use idtm_editor::{
 };
 use idtm_vm::{BoundsPolicy, EntropyMode, VirtualMachine, VmConfig, VmStatus};
 
-use crate::editor_canvas::{EditorCanvasAction, TengwarEditorCanvas, TensorSliceCanvas};
+use crate::editor_canvas::{
+    EditorCanvasAction, ManuscriptRuleCanvas, TengwarEditorCanvas, TensorSliceCanvas,
+};
+use crate::editor_canvas::{PopupAnchor, PopupFx};
 use crate::examples::{VerifiedExample, verified_examples};
 use crate::project::{
     ProjectManifest, RecentProjectsStore, read_idtm_file, scan_workspace_idtm_files,
     write_idtm_file,
 };
+use crate::scroll::{Fade, ROLLER_BAND, ScrollFrame, Veil, ease_in_out, ease_out_cubic};
 use crate::theme::{
-    ACCENT_BRONZE, ACCENT_GOLD, ALCARIN_BOLD_BYTES, ALCARIN_REGULAR_BYTES, BORDER_SUBTLE,
-    MUTATION_EMBER, STATUS_ERR, STATUS_OK, STATUS_WARN, TENGWAR_FONT, TEXT_DIM, TEXT_PRIMARY,
-    TEXT_SECONDARY, bronze_button, card_container, dark_text_input, header_container,
-    highlighted_card_container, panel_container, status_bar_container, subtle_button, syntax_color,
-    tab_button,
+    ACCENT_BRONZE, ACCENT_GOLD, ACCENT_WAX, ALCARIN_BOLD_BYTES, ALCARIN_REGULAR_BYTES, BODY_FONT,
+    BORDER_SUBTLE, DISPLAY_FONT, ITALIC_FONT, MUTATION_EMBER, STATUS_ERR, STATUS_OK, STATUS_WARN,
+    TENGWAR_FONT, TEXT_DIM, TEXT_PRIMARY, TEXT_SECONDARY, bronze_button, card_container,
+    dark_text_input, header_container, highlighted_card_container, ink_link_button, knob_button,
+    panel_container, parchment_theme, scroll_sheet_container, status_bar_container, subtle_button,
+    syntax_color, tab_button, window_appearance,
 };
 
 fn main() -> iced::Result {
@@ -40,7 +48,14 @@ fn main() -> iced::Result {
         .font(ALCARIN_REGULAR_BYTES)
         .font(ALCARIN_BOLD_BYTES)
         .subscription(IdtmStudio::subscription)
-        .window_size((1480.0, 920.0))
+        .window_size((1360.0, 800.0))
+        .position(window::Position::Centered)
+        .decorations(false)
+        .transparent(true)
+        .exit_on_close_request(false)
+        .antialiasing(true)
+        .default_font(BODY_FONT)
+        .style(window_appearance)
         .run_with(IdtmStudio::new)
 }
 
@@ -83,6 +98,8 @@ enum Message {
     PinDefaultCarrier(char),
 
     // View toggles & Find / Replace
+    ToggleGuide,
+    ToggleAdvanced,
     ToggleLeftSidebar,
     ToggleRightInspector,
     ToggleBottomConsole,
@@ -114,6 +131,13 @@ enum Message {
     // Bottom console & diagnostics
     SelectConsoleTab(BottomConsoleTab),
     JumpToByteOffset(usize),
+
+    // Scroll window chrome & animation
+    Frame(Instant),
+    DragWindow,
+    ToggleMaximize,
+    MinimizeWindow,
+    CloseScroll,
 }
 
 struct IdtmStudio {
@@ -122,6 +146,10 @@ struct IdtmStudio {
     cursor_blink_on: bool,
     scroll_line: usize,
     scroll_col: usize,
+
+    // Scroll Guide & Simplified vs Advanced mode
+    show_guide: bool,
+    show_advanced: bool,
 
     // Left sidebar state
     show_left_sidebar: bool,
@@ -154,7 +182,80 @@ struct IdtmStudio {
     console_tab: BottomConsoleTab,
     console_input_text: String,
     status_banner: String,
+
+    // Scroll animation timeline
+    now: Instant,
+    /// Set on the first rendered frame, so slow startup never eats the unroll.
+    opened_at: Option<Instant>,
+    closing_at: Option<Instant>,
+    close_sent: bool,
+    /// Settled layout; with a morph running it is the layout being left.
+    layout: SheetLayout,
+    morph: Option<(SheetLayout, Instant)>,
+    /// A document swap waiting for the old text to crumble, then its re-ink start.
+    pending_swap: Option<(Message, Instant)>,
+    swap_in: Option<Instant>,
+    popup_fade: Fade,
+    popup_anchor: PopupAnchor,
 }
+
+/// What is laid out on the sheet. Changes morph in two phases: whatever will
+/// move crumbles where it stands, the layout switches, then it re-inks in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SheetLayout {
+    guide: bool,
+    drawer: bool,
+    inspector: bool,
+    console: bool,
+    find: bool,
+    advanced: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Region {
+    Toolbar,
+    Guide,
+    Drawer,
+    Editor,
+    Inspector,
+    Console,
+    Find,
+}
+
+impl SheetLayout {
+    /// Does `region` change or move between `self` and `to`?
+    fn disturbs(&self, to: &Self, region: Region) -> bool {
+        let adv = self.advanced != to.advanced;
+        let shifted = self.guide != to.guide;
+        match region {
+            Region::Toolbar => adv,
+            Region::Guide => self.guide != to.guide,
+            Region::Drawer => self.drawer != to.drawer || (to.drawer && (adv || shifted)),
+            Region::Inspector => self.inspector != to.inspector || (to.inspector && shifted),
+            Region::Console => self.console != to.console || (to.console && adv),
+            Region::Find => self.find != to.find,
+            Region::Editor => {
+                shifted
+                    || self.drawer != to.drawer
+                    || self.inspector != to.inspector
+                    || self.console != to.console
+                    || self.find != to.find
+            }
+        }
+    }
+}
+
+// Morph phases (seconds).
+const MORPH_OUT: f32 = 0.30;
+const MORPH_IN: f32 = 0.50;
+
+// Scroll timeline (seconds).
+const UNROLL_DELAY: f32 = 0.25;
+const UNROLL_DUR: f32 = 1.25;
+const INK_DELAY: f32 = 1.2;
+const INK_DUR: f32 = 1.3;
+const VANISH_DUR: f32 = 0.8;
+const ROLLUP_DUR: f32 = 0.9;
 
 impl IdtmStudio {
     fn new() -> (Self, Task<Message>) {
@@ -185,7 +286,9 @@ impl IdtmStudio {
             cursor_blink_on: true,
             scroll_line: 0,
             scroll_col: 0,
-            show_left_sidebar: true,
+            show_guide: true,
+            show_advanced: false,
+            show_left_sidebar: false,
             left_tab: LeftSidebarTab::Instructions,
             palette_category_filter: None,
             tengwa_series_filter: None,
@@ -198,7 +301,7 @@ impl IdtmStudio {
             replace_text: String::new(),
             find_instruction_filter: None,
             search_matches: Vec::new(),
-            show_right_inspector: true,
+            show_right_inspector: false,
             vm_config,
             seed_text: "42".to_string(),
             vm,
@@ -208,7 +311,24 @@ impl IdtmStudio {
             show_bottom_console: true,
             console_tab: BottomConsoleTab::OutputAndInput,
             console_input_text: String::new(),
-            status_banner: "Loaded verified example 01 · Star Greeting (\"Hi!\")".to_string(),
+            status_banner: "Example 1 loaded. Press Run to see it work.".to_string(),
+            now: Instant::now(),
+            opened_at: None,
+            closing_at: None,
+            close_sent: false,
+            layout: SheetLayout {
+                guide: true,
+                drawer: false,
+                inspector: false,
+                console: true,
+                find: false,
+                advanced: false,
+            },
+            morph: None,
+            pending_swap: None,
+            swap_in: None,
+            popup_fade: Fade::new(false, 380),
+            popup_anchor: PopupAnchor::default(),
         };
 
         (app, Task::none())
@@ -221,12 +341,143 @@ impl IdtmStudio {
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
             .unwrap_or("untitled.idtm");
-        let dirty_mark = if self.doc.is_dirty() { " •" } else { "" };
-        format!("IDTM Studio — {file_label}{dirty_mark}")
+        let dirty_mark = if self.doc.is_dirty() {
+            " (unsaved)"
+        } else {
+            ""
+        };
+        format!("IDTM Studio  ·  {file_label}{dirty_mark}")
     }
 
     fn theme(&self) -> Theme {
-        Theme::Dark
+        parchment_theme()
+    }
+
+    fn secs_since(&self, t: Instant) -> f32 {
+        self.now.saturating_duration_since(t).as_secs_f32()
+    }
+
+    /// 0 = rolled shut, 1 = open.
+    fn unroll(&self) -> f32 {
+        match self.closing_at {
+            Some(c) => {
+                let t = (self.secs_since(c) - VANISH_DUR) / ROLLUP_DUR;
+                1.0 - ease_in_out(t)
+            }
+            None => self.opened_at.map_or(0.0, |o| {
+                ease_out_cubic((self.secs_since(o) - UNROLL_DELAY) / UNROLL_DUR)
+            }),
+        }
+    }
+
+    /// Reveal of the whole inked body, or None while it is not on the sheet.
+    fn ink_reveal(&self) -> Option<f32> {
+        match self.closing_at {
+            Some(c) => {
+                let t = self.secs_since(c) / VANISH_DUR;
+                (t < 1.0).then_some(1.0 - t)
+            }
+            None => {
+                let t = (self.secs_since(self.opened_at?) - INK_DELAY) / INK_DUR;
+                (t >= 0.0).then(|| t.min(1.0))
+            }
+        }
+    }
+
+    fn animating(&self) -> bool {
+        let now = self.now;
+        self.closing_at.is_some()
+            || self
+                .opened_at
+                .is_none_or(|o| self.secs_since(o) < INK_DELAY + INK_DUR + 0.1)
+            || self.morph.is_some()
+            || self.pending_swap.is_some()
+            || self.swap_in.is_some()
+            || self.popup_fade.animating(now)
+    }
+
+    fn target_layout(&self) -> SheetLayout {
+        SheetLayout {
+            guide: self.show_guide,
+            drawer: self.show_left_sidebar,
+            inspector: self.show_advanced && self.show_right_inspector,
+            console: self.show_bottom_console,
+            find: self.show_find_bar,
+            advanced: self.show_advanced,
+        }
+    }
+
+    /// The layout actually rendered right now.
+    fn applied(&self) -> SheetLayout {
+        match self.morph {
+            Some((to, start)) if self.secs_since(start) >= MORPH_OUT => to,
+            _ => self.layout,
+        }
+    }
+
+    /// (reveal, appearing) of a region, combining layout morphs and document swaps.
+    fn region_veil(&self, region: Region) -> (f32, bool) {
+        let mut veil = (1.0, true);
+        if let Some((to, start)) = self.morph
+            && self.layout.disturbs(&to, region)
+        {
+            let t = self.secs_since(start);
+            veil = if t < MORPH_OUT {
+                (1.0 - t / MORPH_OUT, false)
+            } else {
+                (((t - MORPH_OUT) / MORPH_IN).min(1.0), true)
+            };
+        }
+        if matches!(region, Region::Editor) {
+            let swap = if let Some((_, start)) = self.pending_swap {
+                Some((1.0 - (self.secs_since(start) / MORPH_OUT).min(1.0), false))
+            } else {
+                self.swap_in
+                    .map(|start| ((self.secs_since(start) / MORPH_IN).min(1.0), true))
+            };
+            if let Some(sw) = swap
+                && sw.0 < veil.0
+            {
+                veil = sw;
+            }
+        }
+        veil
+    }
+
+    fn sync_layout(&mut self) {
+        let now = self.now;
+        let target = self.target_layout();
+        match self.morph {
+            None if target != self.layout => self.morph = Some((target, now)),
+            Some((to, start)) => {
+                let t = self.secs_since(start);
+                if t >= MORPH_OUT + MORPH_IN {
+                    self.layout = to;
+                    self.morph = (target != to).then_some((target, now));
+                } else if target != to {
+                    if t < MORPH_OUT {
+                        self.morph = Some((target, start));
+                    } else {
+                        // Re-crumble from the current re-ink, no jump.
+                        let rev = (t - MORPH_OUT) / MORPH_IN;
+                        let back = Duration::from_secs_f32(MORPH_OUT * (1.0 - rev));
+                        self.layout = to;
+                        self.morph = Some((target, now.checked_sub(back).unwrap_or(now)));
+                    }
+                }
+            }
+            None => {}
+        }
+
+        if self.swap_in.is_some_and(|s| self.secs_since(s) >= MORPH_IN) {
+            self.swap_in = None;
+        }
+
+        let anchor = PopupAnchor::of(&self.doc);
+        if let Some(a) = anchor {
+            self.popup_anchor = a;
+        }
+        self.popup_fade.set(anchor.is_some(), now);
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -261,16 +512,76 @@ impl IdtmStudio {
             }
         });
 
+        let mut subs = vec![
+            blink,
+            global_keys,
+            window::close_requests().map(|_| Message::CloseScroll),
+        ];
         if self.vm_auto_running {
-            let tick = time::every(Duration::from_millis(24)).map(|_| Message::VmTick);
-            Subscription::batch([blink, tick, global_keys])
-        } else {
-            Subscription::batch([blink, global_keys])
+            subs.push(time::every(Duration::from_millis(24)).map(|_| Message::VmTick));
         }
+        if self.animating() {
+            subs.push(window::frames().map(Message::Frame));
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        self.now = match message {
+            Message::Frame(t) => t,
+            _ => Instant::now(),
+        };
+        // Document swaps wait for the old text to crumble away first.
+        let task = match message {
+            Message::NewFile | Message::LoadExample(_) | Message::OpenPath(_)
+                if self.pending_swap.is_none() && self.ink_reveal() == Some(1.0) =>
+            {
+                self.pending_swap = Some((message, self.now));
+                Task::none()
+            }
+            Message::Frame(_) => {
+                let mut task = self.update_inner(message);
+                if self
+                    .pending_swap
+                    .as_ref()
+                    .is_some_and(|(_, s)| self.secs_since(*s) >= MORPH_OUT)
+                {
+                    let (msg, _) = self.pending_swap.take().expect("checked");
+                    self.swap_in = Some(self.now);
+                    task = Task::batch([task, self.update_inner(msg)]);
+                }
+                task
+            }
+            other => self.update_inner(other),
+        };
+        self.sync_layout();
+        task
+    }
+
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Frame(t) => {
+                self.opened_at.get_or_insert(t);
+                let done = self
+                    .closing_at
+                    .is_some_and(|c| self.secs_since(c) > VANISH_DUR + ROLLUP_DUR + 0.1);
+                if done && !self.close_sent {
+                    self.close_sent = true;
+                    return window::get_latest().and_then(window::close);
+                }
+            }
+            Message::DragWindow => return window::get_latest().and_then(window::drag),
+            Message::ToggleMaximize => {
+                return window::get_latest().and_then(window::toggle_maximize);
+            }
+            Message::MinimizeWindow => {
+                return window::get_latest().and_then(|id| window::minimize(id, true));
+            }
+            Message::CloseScroll => {
+                if self.closing_at.is_none() {
+                    self.closing_at = Some(self.now);
+                }
+            }
             Message::BlinkCursor => {
                 self.cursor_blink_on = !self.cursor_blink_on;
             }
@@ -294,7 +605,7 @@ impl IdtmStudio {
                     .add_filter("IDTM Tengwar Source", &["idtm", "txt"])
                     .pick_file()
                 {
-                    self.open_file_path(path);
+                    return Task::done(Message::OpenPath(path));
                 }
             }
             Message::OpenFolderDialog => {
@@ -356,7 +667,7 @@ impl IdtmStudio {
                     self.editor_focused = true;
                     self.rebuild_vm_from_document();
                     self.status_banner = format!(
-                        "Loaded {} ({}) — {}",
+                        "Loaded {} ({}): {}",
                         example.title, example.slug, example.expected_behavior
                     );
                 }
@@ -403,6 +714,19 @@ impl IdtmStudio {
             }
 
             // --- View Toggles & Find / Replace ---
+            Message::ToggleGuide => {
+                self.show_guide = !self.show_guide;
+            }
+            Message::ToggleAdvanced => {
+                self.show_advanced = !self.show_advanced;
+                if self.show_advanced {
+                    self.show_right_inspector = true;
+                    self.show_bottom_console = true;
+                } else {
+                    self.show_right_inspector = false;
+                    self.show_find_bar = false;
+                }
+            }
             Message::ToggleLeftSidebar => {
                 self.show_left_sidebar = !self.show_left_sidebar;
             }
@@ -492,7 +816,7 @@ impl IdtmStudio {
                         self.show_bottom_console = true;
                         self.console_tab = BottomConsoleTab::OutputAndInput;
                         self.status_banner =
-                            "VM awaiting input (ԑ) — enter integer or character in console below"
+                            "VM awaiting input (ԑ). Enter an integer or character in console below"
                                 .to_string();
                     } else if !vm.status().is_terminal() {
                         self.vm_auto_running = true;
@@ -897,154 +1221,274 @@ impl IdtmStudio {
     // =========================================================================
 
     fn view(&self) -> Element<'_, Message> {
-        let top_bar = self.view_top_toolbar();
+        let unroll = self.unroll();
+        let frame = ScrollFrame {
+            unroll,
+            title: self.title(),
+            on_drag: Message::DragWindow,
+            on_maximize: Message::ToggleMaximize,
+        }
+        .view();
 
-        let mut workspace_row = row![].spacing(0).height(Length::Fill);
+        let mut layers = iced::widget::stack![frame]
+            .width(Length::Fill)
+            .height(Length::Fill);
+        if unroll >= 1.0 {
+            layers = layers.push(self.view_sheet());
+        }
+        layers.into()
+    }
 
-        if self.show_left_sidebar {
-            workspace_row = workspace_row.push(self.view_left_sidebar());
+    /// Wrap a region in an ember veil driven by layout morphs.
+    fn veiled<'a>(
+        &self,
+        el: Element<'a, Message>,
+        region: Region,
+        seed: u32,
+    ) -> Element<'a, Message> {
+        let (reveal, appearing) = self.region_veil(region);
+        Veil::over(el, reveal, appearing, seed)
+    }
+
+    /// Everything inked onto the open sheet, between the rollers.
+    fn view_sheet(&self) -> Element<'_, Message> {
+        // Roller band: window knobs sit at the right end, the rest is a drag handle.
+        let chrome = row![
+            horizontal_space(),
+            button(text("\u{2013}").size(13).center())
+                .on_press(Message::MinimizeWindow)
+                .style(knob_button(false))
+                .width(Length::Fixed(24.0))
+                .height(Length::Fixed(24.0))
+                .padding(0),
+            button(text("\u{00D7}").size(15).center())
+                .on_press(Message::CloseScroll)
+                .style(knob_button(true))
+                .width(Length::Fixed(24.0))
+                .height(Length::Fixed(24.0))
+                .padding(0),
+        ]
+        .spacing(8)
+        .padding([10, 52])
+        .align_y(Alignment::Center);
+        let chrome = container(chrome).height(Length::Fixed(ROLLER_BAND));
+
+        let body: Element<'_, Message> = match self.ink_reveal() {
+            Some(reveal) => {
+                let appearing = self.closing_at.is_none();
+                Veil::over(self.view_body(), reveal, appearing, 7)
+            }
+            None => horizontal_space().into(),
+        };
+
+        column![
+            chrome,
+            container(body)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([0, 46]),
+            container(horizontal_space()).height(Length::Fixed(ROLLER_BAND)),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    }
+
+    fn view_body(&self) -> Element<'_, Message> {
+        let lay = self.applied();
+        let mut sheet = column![
+            self.veiled(self.view_top_toolbar(), Region::Toolbar, 11),
+            ManuscriptRuleCanvas::view()
+        ]
+        .spacing(0)
+        .height(Length::Fill);
+
+        if lay.guide {
+            let guide = column![self.view_guide_scroll(), ManuscriptRuleCanvas::view()].into();
+            sheet = sheet.push(self.veiled(guide, Region::Guide, 101));
         }
 
-        workspace_row = workspace_row.push(self.view_center_editor_pane());
+        let mut workspace_row = row![].spacing(10).height(Length::Fill);
+        if lay.drawer {
+            let drawer = if lay.advanced {
+                self.view_left_sidebar()
+            } else {
+                self.view_simple_symbols_drawer()
+            };
+            workspace_row = workspace_row.push(self.veiled(drawer, Region::Drawer, 202));
+        }
+        workspace_row =
+            workspace_row.push(self.veiled(self.view_center_editor_pane(), Region::Editor, 606));
+        if lay.inspector {
+            workspace_row = workspace_row.push(self.veiled(
+                self.view_right_inspector(),
+                Region::Inspector,
+                303,
+            ));
+        }
+        sheet = sheet.push(workspace_row);
 
-        if self.show_right_inspector {
-            workspace_row = workspace_row.push(self.view_right_inspector());
+        if lay.console {
+            let console: Element<'_, Message> = if lay.advanced {
+                self.view_bottom_console()
+            } else {
+                column![
+                    ManuscriptRuleCanvas::view(),
+                    self.view_simple_output_footer()
+                ]
+                .into()
+            };
+            sheet = sheet.push(self.veiled(console, Region::Console, 404));
         }
 
-        let mut root_col = column![top_bar, workspace_row].spacing(0);
+        sheet = sheet.push(self.view_status_bar());
 
-        if self.show_bottom_console {
-            root_col = root_col.push(self.view_bottom_console());
-        }
-
-        root_col = root_col.push(self.view_status_bar());
-
-        container(root_col)
+        container(sheet)
             .width(Length::Fill)
             .height(Length::Fill)
+            .style(scroll_sheet_container)
             .into()
     }
 
     fn view_top_toolbar(&self) -> Element<'_, Message> {
+        let file_label = self
+            .doc
+            .file_path()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("untitled.idtm")
+            .to_string();
         let brand = row![
             text("\u{E000}\u{E055}\u{E011}")
                 .font(TENGWAR_FONT)
                 .shaping(Shaping::Advanced)
-                .size(21)
-                .color(ACCENT_GOLD),
-            text("IDTM Studio")
-                .size(15)
-                .color(ACCENT_GOLD)
-                .font(Font::MONOSPACE),
+                .size(34)
+                .color(ACCENT_WAX),
+            column![
+                text("IDTM Studio")
+                    .font(DISPLAY_FONT)
+                    .size(21)
+                    .color(TEXT_PRIMARY),
+                text(if self.doc.is_dirty() {
+                    format!("{file_label}, unsaved")
+                } else {
+                    file_label
+                })
+                .font(ITALIC_FONT)
+                .size(12)
+                .color(TEXT_DIM),
+            ]
+            .spacing(0),
         ]
-        .spacing(8)
+        .spacing(12)
         .align_y(Alignment::Center);
 
         let file_actions = row![
-            button(text("New").size(12))
+            button(text("New").size(12.5))
                 .on_press(Message::NewFile)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("Open…").size(12))
+                .style(ink_link_button)
+                .padding([4, 8]),
+            button(text("Open").size(12.5))
                 .on_press(Message::OpenFileDialog)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("Folder…").size(12))
-                .on_press(Message::OpenFolderDialog)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("Save").size(12))
+                .style(ink_link_button)
+                .padding([4, 8]),
+            button(text("Save").size(12.5))
                 .on_press(Message::SaveFile)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("Save As…").size(12))
-                .on_press(Message::SaveFileAs)
-                .style(subtle_button)
-                .padding([4, 9]),
-        ]
-        .spacing(4);
-
-        let edit_actions = row![
-            button(text("Undo").size(12))
-                .on_press(Message::Editor(EditorCanvasAction::Undo))
-                .style(subtle_button)
-                .padding([4, 8]),
-            button(text("Redo").size(12))
-                .on_press(Message::Editor(EditorCanvasAction::Redo))
-                .style(subtle_button)
-                .padding([4, 8]),
-            button(text("Find").size(12))
-                .on_press(Message::ToggleFindBar)
-                .style(subtle_button)
-                .padding([4, 8]),
-            button(text("Complete ⌃␣").size(12))
-                .on_press(Message::Editor(EditorCanvasAction::TriggerAutocomplete))
-                .style(subtle_button)
+                .style(ink_link_button)
                 .padding([4, 8]),
         ]
-        .spacing(4);
+        .spacing(2);
 
-        let run_controls = row![
-            button(
-                text(if self.vm_auto_running {
-                    "Running…"
-                } else {
-                    "▶ Run (F5)"
-                })
-                .size(12)
-            )
-            .on_press(Message::VmRun)
-            .style(bronze_button)
-            .padding([4, 11]),
-            button(text("⏸ Pause").size(12))
-                .on_press(Message::VmPause)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("⏭ Step (F10)").size(12))
-                .on_press(Message::VmStep)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("⏹ Stop").size(12))
-                .on_press(Message::VmStop)
-                .style(subtle_button)
-                .padding([4, 9]),
-            button(text("↺ Reset").size(12))
+        let run_label = if self.vm_auto_running {
+            "Running"
+        } else {
+            "Run"
+        };
+
+        let mut run_controls = row![
+            button(text(run_label).font(DISPLAY_FONT).size(14))
+                .on_press(Message::VmRun)
+                .style(bronze_button)
+                .padding([7, 24]),
+            button(text("Reset").size(12.5))
                 .on_press(Message::VmReset)
-                .style(subtle_button)
-                .padding([4, 9]),
+                .style(ink_link_button)
+                .padding([4, 8]),
         ]
-        .spacing(4);
+        .spacing(6)
+        .align_y(Alignment::Center);
 
-        let view_toggles = row![
-            button(text("Palette").size(11.5))
+        if self.applied().advanced {
+            run_controls = run_controls
+                .push(
+                    button(text("Pause").size(11.5))
+                        .on_press(Message::VmPause)
+                        .style(ink_link_button)
+                        .padding([4, 6]),
+                )
+                .push(
+                    button(text("Step").size(11.5))
+                        .on_press(Message::VmStep)
+                        .style(ink_link_button)
+                        .padding([4, 6]),
+                )
+                .push(
+                    button(text("Stop").size(11.5))
+                        .on_press(Message::VmStop)
+                        .style(ink_link_button)
+                        .padding([4, 6]),
+                );
+        }
+
+        let mut view_toggles = row![
+            button(text("Guide").size(12.5))
+                .on_press(Message::ToggleGuide)
+                .style(tab_button(self.show_guide))
+                .padding([4, 9]),
+            button(text("Symbols").size(12.5))
                 .on_press(Message::ToggleLeftSidebar)
                 .style(tab_button(self.show_left_sidebar))
-                .padding([4, 8]),
-            button(text("Inspector").size(11.5))
-                .on_press(Message::ToggleRightInspector)
-                .style(tab_button(self.show_right_inspector))
-                .padding([4, 8]),
-            button(text("Console").size(11.5))
-                .on_press(Message::ToggleBottomConsole)
-                .style(tab_button(self.show_bottom_console))
-                .padding([4, 8]),
+                .padding([4, 9]),
+            button(text("Advanced").size(12.5))
+                .on_press(Message::ToggleAdvanced)
+                .style(tab_button(self.show_advanced))
+                .padding([4, 9]),
         ]
         .spacing(4);
+
+        if self.applied().advanced {
+            view_toggles = view_toggles
+                .push(
+                    button(text("Find").size(11.5))
+                        .on_press(Message::ToggleFindBar)
+                        .style(tab_button(self.show_find_bar))
+                        .padding([4, 7]),
+                )
+                .push(
+                    button(text("Inspector").size(11.5))
+                        .on_press(Message::ToggleRightInspector)
+                        .style(tab_button(self.show_right_inspector))
+                        .padding([4, 7]),
+                )
+                .push(
+                    button(text("Console").size(11.5))
+                        .on_press(Message::ToggleBottomConsole)
+                        .style(tab_button(self.show_bottom_console))
+                        .padding([4, 7]),
+                );
+        }
 
         let bar = row![
             brand,
-            text("│").color(BORDER_SUBTLE),
-            file_actions,
-            text("│").color(BORDER_SUBTLE),
-            edit_actions,
-            text("│").color(BORDER_SUBTLE),
+            container(file_actions).padding([0, 18]),
+            horizontal_space(),
             run_controls,
             horizontal_space(),
             view_toggles,
         ]
         .spacing(10)
         .align_y(Alignment::Center)
-        .padding([7, 12]);
+        .padding([8, 14]);
 
         container(bar)
             .width(Length::Fill)
@@ -1525,14 +1969,156 @@ impl IdtmStudio {
         scrollable(col).height(Length::Fill).into()
     }
 
+    fn view_guide_scroll(&self) -> Element<'_, Message> {
+        let header = row![
+            text("How to Use This Scroll")
+                .font(DISPLAY_FONT)
+                .size(17)
+                .color(ACCENT_WAX),
+            horizontal_space(),
+            button(text("Fold away").font(ITALIC_FONT).size(12))
+                .on_press(Message::ToggleGuide)
+                .style(ink_link_button)
+                .padding([2, 8]),
+        ]
+        .align_y(Alignment::Center);
+
+        let prose = column![
+            text("In IDTM, the Elvish letters (tengwar) are silent decoration. Only the tiny marks above and below them (tehtar) are instructions.")
+                .size(13.5)
+                .color(TEXT_PRIMARY),
+            text("Click Symbols to stamp a mark, type / in the scroll (such as /out, /int+, /char+, or /fwd), or load an example below. Then press Run.")
+                .font(ITALIC_FONT)
+                .size(13)
+                .color(TEXT_SECONDARY),
+        ]
+        .spacing(4);
+
+        let cheat_sheet = row![
+            text("Marks").font(DISPLAY_FONT).size(12).color(ACCENT_GOLD),
+            text("Number +1 / -1")
+                .size(11.5)
+                .color(syntax_color(InstructionCategory::IntegerOp)),
+            text("Letter +1 / -1")
+                .size(11.5)
+                .color(syntax_color(InstructionCategory::CharacterOp)),
+            text("Move ← / →")
+                .size(11.5)
+                .color(syntax_color(InstructionCategory::PointerMotion)),
+            text("Dimension ↑ / ↓")
+                .size(11.5)
+                .color(syntax_color(InstructionCategory::DimensionalShift)),
+            text("Loop [ ]")
+                .size(11.5)
+                .color(syntax_color(InstructionCategory::ControlFlow)),
+            text("In / Out")
+                .size(11.5)
+                .color(syntax_color(InstructionCategory::InputOutput)),
+        ]
+        .spacing(18)
+        .align_y(Alignment::Center);
+
+        let example_labels = [
+            "Say \"Hi!\"",
+            "3D Memory",
+            "Number vs Letter",
+            "Interactive Echo",
+            "Loop Meltdown",
+        ];
+        let mut examples_row = row![
+            text("Examples")
+                .font(DISPLAY_FONT)
+                .size(12)
+                .color(ACCENT_GOLD)
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        for (idx, _ex) in self.bundled_examples.iter().enumerate() {
+            let label = example_labels.get(idx).copied().unwrap_or("Example");
+            examples_row = examples_row.push(
+                button(text(label).size(12))
+                    .on_press(Message::LoadExample(idx))
+                    .style(ink_link_button)
+                    .padding([3, 8]),
+            );
+        }
+
+        container(
+            column![header, prose, cheat_sheet, examples_row]
+                .spacing(8)
+                .padding([10, 14]),
+        )
+        .width(Length::Fill)
+        .style(header_container)
+        .into()
+    }
+
+    fn view_simple_symbols_drawer(&self) -> Element<'_, Message> {
+        let mut list = column![
+            text("Stamp a Mark")
+                .font(DISPLAY_FONT)
+                .size(15)
+                .color(ACCENT_WAX),
+            text("Click any mark to write it onto the scroll.")
+                .size(11)
+                .color(TEXT_SECONDARY),
+        ]
+        .spacing(6)
+        .padding([10, 14]);
+
+        let carrier = self.doc.default_carrier();
+        for kind in InstructionKind::ALL {
+            if kind == InstructionKind::NoOp {
+                continue;
+            }
+            let (title, desc) = plain_english_instruction_help(kind);
+            let glyph = kind.encode_on_carrier(carrier);
+            let col = syntax_color(kind.category());
+
+            list = list.push(
+                button(
+                    row![
+                        container(
+                            text(glyph)
+                                .font(TENGWAR_FONT)
+                                .shaping(Shaping::Advanced)
+                                .size(22)
+                                .color(col),
+                        )
+                        .width(Length::Fixed(30.0))
+                        .center_x(Length::Fixed(30.0)),
+                        column![
+                            text(title).size(12).color(TEXT_PRIMARY),
+                            text(desc).size(10.5).color(TEXT_SECONDARY),
+                        ]
+                        .spacing(1),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .on_press(Message::InsertInstructionFromPalette(kind))
+                .style(ink_link_button)
+                .width(Length::Fill)
+                .padding([5, 6]),
+            );
+        }
+
+        container(scrollable(list).height(Length::Fill))
+            .width(Length::Fixed(265.0))
+            .height(Length::Fill)
+            .style(panel_container)
+            .into()
+    }
+
     fn view_center_editor_pane(&self) -> Element<'_, Message> {
         let mut center_col = column![]
             .spacing(0)
             .width(Length::Fill)
             .height(Length::Fill);
 
-        if self.show_find_bar {
-            center_col = center_col.push(self.view_find_replace_bar());
+        if self.applied().find {
+            center_col =
+                center_col.push(self.veiled(self.view_find_replace_bar(), Region::Find, 505));
         }
 
         let canvas = TengwarEditorCanvas {
@@ -1543,34 +2129,125 @@ impl IdtmStudio {
             scroll_col: self.scroll_col,
             focused: self.editor_focused,
             cursor_visible: self.cursor_blink_on,
+            popup_fx: self.popup_fade.animating(self.now).then(|| PopupFx {
+                reveal: self.popup_fade.reveal(self.now),
+                appearing: self.popup_fade.appearing(),
+                anchor: self.popup_anchor,
+            }),
         }
         .view(Message::Editor);
 
+        let (_tok, inspected) = self.doc.inspected_token_and_instruction();
+        let (cursor_label, cursor_color) = match inspected {
+            Some(ins) => {
+                let (title, desc) = plain_english_instruction_help(ins.kind);
+                (
+                    format!("Under cursor: {title}. {desc}"),
+                    syntax_color(ins.kind.category()),
+                )
+            }
+            None => (
+                "Click any letter to see what its mark does, or type / to insert an instruction."
+                    .to_string(),
+                TEXT_SECONDARY,
+            ),
+        };
+
         let hint_strip = container(
             row![
-                text("Input Chords:")
+                text(cursor_label).size(11.5).color(cursor_color),
+                horizontal_space(),
+                text("Type / for commands.  Alt+Backspace removes a mark.")
                     .size(10.5)
-                    .color(ACCENT_GOLD)
-                    .font(Font::MONOSPACE),
-                text("/int+  /char+  /fwd  /dim+  /loop-pair  /out  /in")
-                    .size(10.5)
-                    .font(Font::MONOSPACE)
-                    .color(TEXT_SECONDARY),
-                text("│").color(BORDER_SUBTLE),
-                text("tinco:out  @elen  Ctrl+Space  Alt+Bksp (peel tehta)")
-                    .size(10.5)
-                    .font(Font::MONOSPACE)
                     .color(TEXT_DIM),
             ]
-            .spacing(8)
+            .spacing(10)
             .align_y(Alignment::Center)
-            .padding([4, 12]),
+            .padding([6, 14]),
         )
         .width(Length::Fill)
         .style(header_container);
 
         center_col = center_col.push(canvas).push(hint_strip);
         center_col.into()
+    }
+
+    fn view_simple_output_footer(&self) -> Element<'_, Message> {
+        let awaiting_input = self
+            .vm
+            .as_ref()
+            .is_some_and(|vm| matches!(vm.status(), VmStatus::AwaitingInput { .. }));
+
+        let out_text = self
+            .vm
+            .as_ref()
+            .map(|vm| vm.io().output_text())
+            .unwrap_or("");
+
+        let output_display = scrollable(
+            text(if out_text.is_empty() {
+                "Nothing written yet. Press Run to read this scroll aloud."
+            } else {
+                out_text
+            })
+            .size(15)
+            .font(if out_text.is_empty() {
+                ITALIC_FONT
+            } else {
+                BODY_FONT
+            })
+            .color(if out_text.is_empty() {
+                TEXT_DIM
+            } else {
+                TEXT_PRIMARY
+            }),
+        )
+        .height(Length::Fixed(52.0));
+
+        let mut content = column![
+            row![
+                text("Output").font(DISPLAY_FONT).size(15).color(ACCENT_WAX),
+                horizontal_space(),
+                if awaiting_input {
+                    text("Waiting for your input below")
+                        .size(11.5)
+                        .color(STATUS_WARN)
+                } else {
+                    text("").size(11)
+                },
+            ]
+            .align_y(Alignment::Center),
+            output_display,
+        ]
+        .spacing(4);
+
+        if awaiting_input || !self.console_input_text.is_empty() {
+            let input_row = row![
+                text("Input:").size(12).color(TEXT_PRIMARY),
+                text_input(
+                    "Type a number (e.g. 42) or single letter (e.g. A) and press Enter…",
+                    &self.console_input_text
+                )
+                .on_input(Message::ConsoleInputChanged)
+                .on_submit(Message::SubmitConsoleInput)
+                .size(12)
+                .width(Length::Fill)
+                .style(dark_text_input),
+                button(text("Send").size(12))
+                    .on_press(Message::SubmitConsoleInput)
+                    .style(bronze_button)
+                    .padding([5, 14]),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            content = content.push(input_row);
+        }
+
+        container(content)
+            .width(Length::Fill)
+            .padding([8, 14])
+            .style(header_container)
+            .into()
     }
 
     fn view_find_replace_bar(&self) -> Element<'_, Message> {
@@ -2182,7 +2859,7 @@ impl IdtmStudio {
                 let diags = &self.doc.grid().parsed.diagnostics;
                 if diags.is_empty() {
                     rows = rows.push(
-                        text("✓ No static diagnostics — Tengwar CSUR clusters and loop delimiters are clean.")
+                        text("✓ No static diagnostics. Tengwar CSUR clusters and loop delimiters are clean.")
                             .size(11.5)
                             .color(STATUS_OK),
                     );
@@ -2196,7 +2873,7 @@ impl IdtmStudio {
                         rows = rows.push(
                             button(
                                 text(format!(
-                                    "[{}] Ln {}, Col {} — {}",
+                                    "[{}] Ln {}, Col {}: {}",
                                     d.code, d.span.line, d.span.col, d.message
                                 ))
                                 .size(11.5)
@@ -2243,41 +2920,106 @@ impl IdtmStudio {
         let carrier_slug = lookup_tengwa(carrier).map_or("telco", |t| t.slug);
         let _ = SHORT_CARRIER;
 
-        let bar = row![
-            text(&self.status_banner).size(11.5).color(TEXT_PRIMARY),
-            horizontal_space(),
-            text(format!("VM: {vm_state}"))
-                .size(11)
-                .font(Font::MONOSPACE)
-                .color(ACCENT_GOLD),
-            text("│").color(BORDER_SUBTLE),
-            text(format!("{active_ops} ops ({instr_total} tengwar)"))
-                .size(11)
-                .font(Font::MONOSPACE)
-                .color(TEXT_SECONDARY),
-            text("│").color(BORDER_SUBTLE),
-            text(format!("Carrier: {carrier_slug}"))
-                .size(11)
-                .font(Font::MONOSPACE)
-                .color(TEXT_SECONDARY),
-            text("│").color(BORDER_SUBTLE),
-            text(format!("Ln {ln}, Col {col}"))
-                .size(11)
-                .font(Font::MONOSPACE)
-                .color(TEXT_SECONDARY),
-            text("│").color(BORDER_SUBTLE),
-            text("UTF-8 (CSUR U+E000) │ IDTM")
-                .size(11)
-                .font(Font::MONOSPACE)
-                .color(ACCENT_BRONZE),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .padding([4, 12]);
+        let bar = if self.applied().advanced {
+            row![
+                text(&self.status_banner).size(11.5).color(TEXT_PRIMARY),
+                horizontal_space(),
+                text(format!("VM: {vm_state}"))
+                    .size(11)
+                    .font(Font::MONOSPACE)
+                    .color(ACCENT_GOLD),
+                text("│").color(BORDER_SUBTLE),
+                text(format!("{active_ops} ops ({instr_total} tengwar)"))
+                    .size(11)
+                    .font(Font::MONOSPACE)
+                    .color(TEXT_SECONDARY),
+                text("│").color(BORDER_SUBTLE),
+                text(format!("Carrier: {carrier_slug}"))
+                    .size(11)
+                    .font(Font::MONOSPACE)
+                    .color(TEXT_SECONDARY),
+                text("│").color(BORDER_SUBTLE),
+                text(format!("Ln {ln}, Col {col}"))
+                    .size(11)
+                    .font(Font::MONOSPACE)
+                    .color(TEXT_SECONDARY),
+                text("│").color(BORDER_SUBTLE),
+                text("UTF-8 (CSUR U+E000) │ IDTM")
+                    .size(11)
+                    .font(Font::MONOSPACE)
+                    .color(ACCENT_BRONZE),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .padding([5, 14])
+        } else {
+            row![
+                text(&self.status_banner).size(11.5).color(TEXT_PRIMARY),
+                horizontal_space(),
+                text(format!("{active_ops} instructions · Line {ln}, Col {col}"))
+                    .size(11)
+                    .color(TEXT_SECONDARY),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .padding([5, 14])
+        };
 
         container(bar)
             .width(Length::Fill)
             .style(status_bar_container)
             .into()
+    }
+}
+
+fn plain_english_instruction_help(kind: InstructionKind) -> (&'static str, &'static str) {
+    match kind {
+        InstructionKind::NoOp => ("Unmarked Letter", "Decoration only (ignored when running)"),
+        InstructionKind::MoveForward => ("Move Right (→)", "Step one cell forward"),
+        InstructionKind::MoveBackward => ("Move Left (←)", "Step one cell backward"),
+        InstructionKind::IncrementDimension => {
+            ("Next Dimension (↑)", "Move up to the next dimension")
+        }
+        InstructionKind::DecrementDimension => {
+            ("Prev Dimension (↓)", "Move down to the previous dimension")
+        }
+        InstructionKind::IncrementChar => {
+            ("Next Letter (+1)", "Advance cell letter (clears number)")
+        }
+        InstructionKind::DecrementChar => {
+            ("Prev Letter (-1)", "Step cell letter back (clears number)")
+        }
+        InstructionKind::IncrementInt => ("Add 1 (+1)", "Add 1 to cell number (clears letter)"),
+        InstructionKind::DecrementInt => (
+            "Subtract 1 (-1)",
+            "Subtract 1 from cell number (clears letter)",
+        ),
+        InstructionKind::LoopStart => ("Start Loop [", "Repeat until current cell is empty / 0"),
+        InstructionKind::LoopEnd => ("End Loop ]", "Jump back to matching Start Loop ["),
+        InstructionKind::Output => ("Print Output", "Show current cell's letter or number"),
+        InstructionKind::Input => ("Ask for Input", "Pause and ask you for a letter or number"),
+    }
+}
+
+#[cfg(test)]
+mod morph_tests {
+    use super::{Region, SheetLayout};
+
+    #[test]
+    fn opening_drawer_moves_editor_not_toolbar() {
+        let a = SheetLayout {
+            guide: true,
+            drawer: false,
+            inspector: false,
+            console: true,
+            find: false,
+            advanced: false,
+        };
+        let b = SheetLayout { drawer: true, ..a };
+        assert!(a.disturbs(&b, Region::Drawer));
+        assert!(a.disturbs(&b, Region::Editor));
+        assert!(!a.disturbs(&b, Region::Toolbar));
+        assert!(!a.disturbs(&b, Region::Console));
+        assert!(!a.disturbs(&a, Region::Editor));
     }
 }
