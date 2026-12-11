@@ -1,29 +1,80 @@
 # IDTM Studio
 
-**A dedicated, 100% pure-Rust standalone IDE and reference toolchain for Infinite Dimensional Tengwar Meltdown (IDTM).**
+**A dedicated, 100% pure-Rust standalone IDE, compiler frontend, and visual virtual machine for Infinite Dimensional Tengwar Meltdown (IDTM).**
 
-IDTM is an esoteric programming language designed by Tom Price-Nicholson (2014) written directly in J.R.R. Tolkien's **Tengwar** script. Base letters (*tengwar*) act as carriers and readable prose commentary, while diacritical marks (*tehtar*) placed above or below them encode pointer movement across a countably infinite-dimensional memory tensor, mutually exclusive character/integer cell mutations, conditional loops, I/O, and self-modifying runtime **Entropy ("Meltdown")**.
+IDTM is an esoteric programming language created by Tom Price-Nicholson (2014) (`https://esolangs.org/wiki/IDTM`) written directly in J.R.R. Tolkien's **Tengwar** writing system. Base letters (*tengwar*) carry no operational weight—serving as inline commentary or disguising executable logic as readable Elvish prose—while diacritical marks (*tehtar*) placed above or below them encode:
+- Pointer navigation across a **countably infinite-dimensional memory tensor** (`0..∞` dimensions × `0..∞` cells)
+- Mutually exclusive **dual-type (`char` / `int`) cell operations** with strict type-wiping semantics and a 90-state circular character ring
+- Entropy-immune conditional loop delimiters (`ˀ` and `ˁ`)
+- Dual-type Input (`ԑ`) and Output (`з`)
+- Post-execution runtime **Entropy ("Meltdown")** that mutates executed instructions inside loops over time
 
-## Workspace Architecture
+---
 
-| Crate | Responsibility |
+## Features
+
+- **100% Pure-Rust Native Stack:** Built with `iced`, `wgpu`, `cosmic-text` (**HarfRust** OpenType `GSUB`/`GPOS` shaping), and `ropey` — zero Electron, zero Tauri/WebView, zero JavaScript or Python dependencies.
+- **Bundled CSUR OpenType Typography:** Embeds *Alcarin Tengwar* (`Regular` & `Bold`, SIL OFL 1.1) directly into the binary with verified `U+E000–U+E07F` Private Use Area codepoints and mark-to-base anchor positioning.
+- **Monospace-Cell Tengwar Code Editor:** Cluster-safe cursor movement, `Alt+Backspace` *tehta*-peeling, syntax highlighting by verified IDTM instruction class, multi-level undo/redo, clipboard support, and both UTF-8 literal and carrier-preserving instruction Find/Replace.
+- **Dedicated 4-Mode Autocomplete Engine (`idtm-complete`):**
+  1. **Slash Mnemonics:** `/int+`, `/int-`, `/char+`, `/char-`, `/fwd`, `/back`, `/dim+`, `/dim-`, `/loop`, `/end`, `/loop-pair`, `/out`, `/in`, `/echo`
+  2. **Carrier + Operation Chords:** `tinco:int+`, `parma:out`, `lambe:fwd`, `silme:char+`
+  3. **Context-Aware Tehta Predictor:** Prioritizes `ˁ` loop closures when inside open `ˀ` blocks and warns before dual-type cell wipes
+  4. **Elvish Prose-Disguise Composer:** `@elen`, `@namarie`, `@alcarin`, `@mithrandir`, plus live Roman-to-Tengwar prose carrier transliteration
+- **Categorized Tengwar & Tehtar Symbol Palette:** Browse all 13 instruction forms and 48+ CSUR base *tengwar* organized by category and *téma*, with one-click cluster insertion or *tehta* attachment.
+- **7-Module Virtual Machine & Execution Visualiser (`idtm-vm`):**
+  - Run (`F5`), Pause, Single-Step (`F10`), Stop, and Reset
+  - Interactive 2D plane slice viewer (`dX × dY`) across the sparse infinite-dimensional memory tensor
+  - Live **Entropy Meltdown** badges showing runtime *tehta* mutations directly on editor cells and in the execution trace
+  - Configurable execution profiles (`Live` / `Seeded` / `Frozen` Entropy; `Strict 0..∞` / `Clamped` / `Signed` Bounds)
+
+---
+
+## Crate Architecture
+
+| Crate | Description |
 | :--- | :--- |
-| `crates/idtm-core` | Verified CSUR/UCSUR (`U+E000–U+E07F`) Tengwar & Tehtar tables, grapheme-cluster lexer, lossless CST parser, and static diagnostics. |
-| `crates/idtm-vm` | Modular IDTM interpreter: instruction decoder, sparse infinite-dimensional memory tensor, pointer controller, dual-type cell wiping & 90-state character ring, steppable execution engine, I/O channels, and seeded/live ChaCha8 entropy mutator. |
-| `crates/idtm-complete` | Dedicated 4-mode autocomplete engine: mnemonic `/command` triggers, phonetic Tengwar lookup, structural loop/context *tehta* predictor, and prose-disguise carrier word suggester. |
-| `crates/idtm-editor` | Cluster-safe UTF-8 `ropey` text engine, undo/redo transaction log, Unicode & instruction-class find/replace, and editor state management. |
-| `crates/idtm-studio` | Native desktop IDE built with `iced`, `wgpu`, and `cosmic-text` (HarfRust OpenType `GSUB`/`GPOS` shaping) bundling SIL OFL 1.1 *Alcarin Tengwar* fonts. |
+| `crates/idtm-core` | CSUR/UCSUR (`U+E000–U+E07F`) Tengwar & Tehtar registry, 90-state character ring, grapheme lexer, lossless CST parser, and static diagnostics (`E001`/`E002`, `W001`–`W003`, `I001`). |
+| `crates/idtm-vm` | 7-module interpreter: `parser_bridge`, `decoder`, `memory` (sparse infinite-D tensor + dual-type cell), `pointer`, `engine`, `io`, and `entropy` (`ChaCha8Rng`). |
+| `crates/idtm-complete` | Dedicated 4-mode Tengwar autocomplete, chord composer, loop-context predictor, and Elvish prose-disguise engine. |
+| `crates/idtm-editor` | Cluster-safe UTF-8 `ropey::Rope` document buffer, fixed-cell visual grid, undo/redo history, and carrier-preserving search/replace. |
+| `crates/idtm-studio` | Native desktop IDE, custom `wgpu` Tengwar editor canvas, floating autocomplete overlay, symbol palette, and dimensional visualiser. |
+
+---
+
+## Quick Start
+
+```powershell
+# Run all compiler, VM, autocomplete, editor, and verified-example tests
+cargo test --workspace
+
+# Launch IDTM Studio
+cargo run -p idtm-studio --release
+```
+
+---
 
 ## Documentation
 
-Full language, font, and IDE documentation lives in `docs/`:
-- `docs/getting-started.md`
-- `docs/instruction-reference.md`
-- `docs/tengwar-reference.md`
-- `docs/writing-programs.md`
-- `docs/interpreter-internals.md`
-- `docs/known-limitations.md`
+- [Getting Started Guide](docs/getting-started.md)
+- [Verified IDTM Instruction Reference](docs/instruction-reference.md)
+- [Tengwar CSUR Character & Font Reference](docs/tengwar-reference.md)
+- [How to Write an IDTM Program](docs/writing-programs.md)
+- [Interpreter & Editor Internals](docs/interpreter-internals.md)
+- [Specification Ambiguities & Known Limitations](docs/known-limitations.md)
+
+## Verified Example Programs
+
+Bundled in the IDE and written to `examples/`:
+- `examples/01_star_greeting.idtm` — Linear entropy-immune `"Hi!"` greeting disguised on Quenya prose carriers
+- `examples/02_dimensional_tensor.idtm` — 3D axis navigation (`d0 → d1 → d2 → origin`) outputting `"X73X"`
+- `examples/03_type_wiping.idtm` — Dual-type integer/character mutual exclusion proof outputting `"4b1"`
+- `examples/04_interactive_io.idtm` — Interactive `ԑ` input & arithmetic echo
+- `examples/05_entropy_meltdown.idtm` — Loop countdown (`ˀ … ˁ`) showcasing post-instruction runtime *tehta* decay
+
+---
 
 ## License
 
-MIT License (code) + SIL Open Font License 1.1 (`assets/fonts/AlcarinTengwar-*.ttf` by Toshi Omagari).
+- Source code: [MIT License](LICENSE)
+- Bundled Tengwar fonts (`assets/fonts/AlcarinTengwar-*.ttf`): Designed by Toshi Omagari under the [SIL Open Font License 1.1](assets/fonts/OFL.txt)
